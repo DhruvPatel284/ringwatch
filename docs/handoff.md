@@ -1,6 +1,6 @@
 # Session Handoff — ringwatch
 
-- **Current Phase:** Phase 1 — Step 1.7 (`internal/config`, `cmd/ringwatch/main.go`, `rules/default.yaml`, `deploy/`, CI)
+- **Current Phase:** Phase 1 Complete — Ready for Phase 2, Step 2.1 (`bpf/file_probe.c`)
 - **Active Branch:** `main`
 - **Last Updated:** 2026-12-10
 - **Completed:**
@@ -12,6 +12,7 @@
   - **Step 1.4:** Added `github.com/docker/docker v28.5.2+incompatible`; implemented `internal/container/resolver.go` (`ContainerInfo`, `RuntimeResolver`), `internal/container/cache.go` (`sync.RWMutex` `Cache` with `Upsert`, `RemoveByID`, `RemoveByCgroup`, `LookupByCgroup`, `TrackedCgroups`, `Len`), `internal/container/docker.go` (`DockerWatcher` with `Sync`, `Watch`, `CgroupHooks`), `internal/container/cgroup_linux.go` / `cgroup_other.go`, and `internal/container/cache_test.go`.
   - **Step 1.5:** Implemented `internal/consumer/reader.go` (`ExecEvent`, `EventHandler`, `sync.Pool`, `DecodeRawEvent`, bounded `Dispatcher` worker pool, `StatsSnapshot`, `MetricsHooks`), `internal/consumer/reader_linux.go` (`//go:build linux` `ringbuf.NewReader` loop), and `internal/consumer/reader_test.go`.
   - **Step 1.6:** Added `go.yaml.in/yaml/v3`; implemented `internal/alert/sink.go` (`Alert`, `ProcessInfo`, `ContainerMetadata`, `AlertSink`, `JSONStdoutSink`) + `sink_test.go`; implemented `internal/policy/schema.go` (`PolicyFile`, `Rule`, `MatchSpec`, `Validate`), `matcher.go` (`ExecInput`, pre-compiled `compiledExecRule`), `engine.go` (`Engine`, `NewEngine`, `EvaluateExec`) + `engine_test.go`.
+  - **Step 1.7:** Implemented `internal/config/config.go` (`ParseFlags`, `Validate`, `SlogLevel`) + `config_test.go`, `cmd/ringwatch/main.go` + `run_linux.go` (`//go:build linux`) + `run_other.go` (`//go:build !linux`), `rules/default.yaml`, `deploy/Dockerfile`, `deploy/docker-compose.yml`, and `.github/workflows/ci.yml`. Phase 1 MVP is complete.
 - **Key Decisions Recorded:**
   - Project name: `ringwatch`
   - Go module path: `github.com/DhruvPatel284/ringwatch` (`go 1.26.0`).
@@ -21,10 +22,12 @@
   - Consumer backpressure (`internal/consumer`): `Dispatcher` uses a `sync.Pool` of `*ExecEvent` and a bounded channel queue; when full, `SubmitRaw` drops immediately, returns the reset struct to the pool, and increments atomic `Dropped` + `MetricsHooks.OnDropped` instead of stalling the ringbuf reader.
   - Policy & Alerting (`internal/policy`, `internal/alert`): Uses `go.yaml.in/yaml/v3`; rules compile once at load time into O(1) `binaries`/`comms` sets and `prefixes` slices with zero regex/YAML overhead on the hot path. `Alert.Container` omits labels/env vars to prevent secret leakage.
 - **Verification Status:**
-  - `go vet ./internal/alert/... ./internal/policy/... ./internal/consumer/... ./internal/container/... ./internal/ebpf/...` passed (exit code `0`).
-  - `go test -race -v ./internal/alert/... ./internal/policy/...` passed (all `TestJSONStdoutSink*`, `TestParseAndEvaluateExec`, `TestPolicyValidationErrors` green).
-  - Full-repo `go vet ./...` / `go test ./...` still hits `EOF` on the remaining 0-byte starter `.go` files scheduled for Step 1.7 (`internal/config`, `cmd/ringwatch/main.go`).
+  - `gofmt -l .` clean (0 unformatted files).
+  - `go vet ./...` passed across the entire repository (exit code `0`).
+  - `go test -race ./...` passed across all packages (`internal/alert`, `internal/config`, `internal/consumer`, `internal/container`, `internal/policy` all PASS).
+  - `CGO_ENABLED=0 go build -o bin/ringwatch.exe ./cmd/ringwatch` succeeded (exit code `0`).
+  - Linux eBPF generation (`make generate`) and live container integration test remain to be verified on a Linux Docker host (kernel >= 5.8).
 - **Exact Next Step:**
-  - Wire `internal/config`, `cmd/ringwatch/main.go`, `rules/default.yaml`, `deploy/Dockerfile`, `deploy/docker-compose.yml`, and `.github/workflows/ci.yml` (Phase 1, Step 1.7).
+  - Begin Phase 2 — Step 2.1: Add `bpf/file_probe.c` (`sys_enter_openat`) for sensitive path monitoring (`/etc/shadow`, credentials) and extend `bpf/common.h` accordingly.
 - **Open Blockers / Notes:**
   - Verify target Linux dev environment has kernel >= 5.8, `clang`, `llvm`, `bpftool`, and `/sys/kernel/btf/vmlinux` available for `make generate`.

@@ -1,0 +1,32 @@
+services:
+  ringwatch:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: ringwatch
+    # Host PID namespace allows reading /proc/<pid>/cgroup for running containers.
+    pid: host
+    # Required for loading eBPF programs, attaching tracepoints, and reading ringbufs.
+    cap_add:
+      - BPF
+      - PERFMON
+      - SYS_RESOURCE
+      - SYS_ADMIN
+    volumes:
+      # Docker socket for container metadata enrichment & lifecycle events
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Cgroupfs for resolving container cgroup_id (inode number)
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+      # Kernel BTF & tracefs for CO-RE eBPF programs and tracepoints
+      - /sys/kernel/btf/vmlinux:/sys/kernel/btf/vmlinux:ro
+      - /sys/kernel/debug:/sys/kernel/debug:ro
+    command: ["--rules", "/etc/ringwatch/rules/default.yaml", "--log-level", "info"]
+    restart: unless-stopped
+
+  # Sample container for local testing:
+  #   docker compose -f deploy/docker-compose.yml exec victim /bin/sh -c "id"
+  victim:
+    image: alpine:3.20
+    container_name: ringwatch-victim
+    command: ["sh", "-c", "sleep infinity"]
+    restart: unless-stopped

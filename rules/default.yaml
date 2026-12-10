@@ -1,0 +1,65 @@
+version: "1"
+rules:
+  - id: exec-shell-in-container
+    name: Interactive Shell in Container
+    description: Detects shell execution inside a running container
+    type: exec
+    severity: high
+    enabled: true
+    match:
+      binaries:
+        - /bin/sh
+        - /bin/bash
+        - /bin/ash
+        - /bin/zsh
+        - /usr/bin/sh
+        - /usr/bin/bash
+      comms:
+        - sh
+        - bash
+        - ash
+        - zsh
+
+  - id: exec-net-recon-tools
+    name: Network & Recon Utility Execution
+    description: Detects common download or network reconnaissance tools inside a container
+    type: exec
+    severity: medium
+    enabled: true
+    match:
+      comms:
+        - curl
+        - wget
+        - nc
+        - ncat
+        - netcat
+        - socat
+        - nmap
+
+  - id: exec-temp-directory
+    name: Execution from Temporary Directory
+    description: Detects binaries executed from writable temporary directories
+    type: exec
+    severity: critical
+    enabled: true
+    match:
+      prefixes:
+        - /tmp/
+        - /var/tmp/
+        - /dev/shm/
+
+  - id: exec-package-manager
+    name: Package Manager Execution in Container
+    description: Detects runtime package installation inside a container
+    type: exec
+    severity: low
+    enabled: true
+    match:
+      comms:
+        - apt
+        - apt-get
+        - apk
+        - yum
+        - dnf
+        - pip
+        - pip3
