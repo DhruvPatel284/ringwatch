@@ -1,0 +1,30 @@
+# Binaries & build artifacts
+bin/
+dist/
+ringwatch
+ringwatch.exe
+*.exe
+*.out
+*.test
+coverage.out
+coverage.html
+
+# eBPF / bpf2go generated artifacts (regenerated via `make generate` on Linux)
+bpf/headers/vmlinux.h
+*.o
+internal/ebpf/*_bpfel.go
+internal/ebpf/*_bpfeb.go
+internal/ebpf/*_bpfel.o
+internal/ebpf/*_bpfeb.o
+
+# Profiling artifacts
+*.prof
+
+# Local environment & editor files
+.env
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
