@@ -1,0 +1,80 @@
+package alert
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"sync"
+	"time"
+)
+
+// ProcessInfo captures the process attributes associated with an alert.
+type ProcessInfo struct {
+	PID      uint32 `json:"pid"`
+	PPID     uint32 `json:"ppid"`
+	UID      uint32 `json:"uid"`
+	Comm     string `json:"comm"`
+	Filename string `json:"filename"`
+}
+
+// ContainerMetadata holds non-sensitive container context attached to an alert.
+type ContainerMetadata struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Image    string `json:"image"`
+	CgroupID uint64 `json:"cgroup_id"`
+}
+
+// Alert represents a single policy violation emitted by the engine.
+type Alert struct {
+	Timestamp   time.Time          `json:"timestamp"`
+	RuleID      string             `json:"rule_id"`
+	RuleName    string             `json:"rule_name"`
+	Severity    string             `json:"severity"`
+	Description string             `json:"description,omitempty"`
+	EventType   string             `json:"event_type"`
+	Process     ProcessInfo        `json:"process"`
+	Container   *ContainerMetadata `json:"container,omitempty"`
+}
+
+// AlertSink delivers emitted alerts to a destination (e.g., stdout, webhook).
+type AlertSink interface {
+	Emit(ctx context.Context, alert Alert) error
+}
+
+// JSONStdoutSink writes alerts as single-line NDJSON records to an io.Writer.
+type JSONStdoutSink struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+// NewJSONStdoutSink creates a JSONStdoutSink writing to w (defaults to os.Stdout).
+func NewJSONStdoutSink(w io.Writer) *JSONStdoutSink {
+	if w == nil {
+		w = os.Stdout
+	}
+	return &JSONStdoutSink{w: w}
+}
+
+// Emit serializes alert as a single-line JSON object followed by a newline.
+func (s *JSONStdoutSink) Emit(ctx context.Context, alert Alert) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	data, err := json.Marshal(alert)
+	if err != nil {
+		return fmt.Errorf("marshal alert: %w", err)
+	}
+	data = append(data, '\n')
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if _, err := s.w.Write(data); err != nil {
+		return fmt.Errorf("write alert: %w", err)
+	}
+	return nil
+}
