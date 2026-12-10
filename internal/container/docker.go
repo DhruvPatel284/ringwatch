@@ -1,0 +1,210 @@
+package container
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/events"
+	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/client"
+)
+
+const reconnectBackoff = time.Second
+
+// CgroupHooks provides optional callbacks invoked when containers are added
+// to or removed from the cache so eBPF maps (e.g., tracked_cgroups) stay in sync.
+type CgroupHooks struct {
+	OnTrack   func(cgroupID uint64) error
+	OnUntrack func(cgroupID uint64) error
+}
+
+// DockerWatcher syncs running Docker containers into a Cache on startup and
+// reconciles container start/die/destroy events via the Docker Engine API.
+type DockerWatcher struct {
+	cli    *client.Client
+	cache  *Cache
+	hooks  CgroupHooks
+	logger *slog.Logger
+}
+
+// NewDockerWatcher constructs a DockerWatcher using Docker environment defaults
+// plus any caller-supplied client options.
+func NewDockerWatcher(cache *Cache, hooks CgroupHooks, logger *slog.Logger, opts ...client.Opt) (*DockerWatcher, error) {
+	if cache == nil {
+		cache = NewCache()
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+
+	allOpts := make([]client.Opt, 0, len(opts)+2)
+	allOpts = append(allOpts, client.FromEnv, client.WithAPIVersionNegotiation())
+	allOpts = append(allOpts, opts...)
+
+	cli, err := client.NewClientWithOpts(allOpts...)
+	if err != nil {
+		return nil, fmt.Errorf("create docker client: %w", err)
+	}
+
+	return &DockerWatcher{
+		cli:    cli,
+		cache:  cache,
+		hooks:  hooks,
+		logger: logger,
+	}, nil
+}
+
+// LookupByCgroup implements RuntimeResolver.
+func (w *DockerWatcher) LookupByCgroup(cgroupID uint64) (ContainerInfo, bool) {
+	return w.cache.LookupByCgroup(cgroupID)
+}
+
+// TrackedCgroups implements RuntimeResolver.
+func (w *DockerWatcher) TrackedCgroups() []uint64 {
+	return w.cache.TrackedCgroups()
+}
+
+// Close closes the underlying Docker Engine client.
+func (w *DockerWatcher) Close() error {
+	if w.cli == nil {
+		return nil
+	}
+	return w.cli.Close()
+}
+
+// Sync lists currently running containers and populates the cache + cgroup hooks.
+func (w *DockerWatcher) Sync(ctx context.Context) error {
+	containers, err := w.cli.ContainerList(ctx, container.ListOptions{})
+	if err != nil {
+		return fmt.Errorf("list running containers: %w", err)
+	}
+
+	for _, c := range containers {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		w.trackContainer(ctx, c.ID)
+	}
+	return nil
+}
+
+// Watch performs an initial Sync and then streams Docker container start, die,
+// and destroy events until ctx is cancelled.
+func (w *DockerWatcher) Watch(ctx context.Context) error {
+	if err := w.Sync(ctx); err != nil {
+		return err
+	}
+
+	eventFilter := filters.NewArgs(
+		filters.Arg("type", string(events.ContainerEventType)),
+		filters.Arg("event", string(events.ActionStart)),
+		filters.Arg("event", string(events.ActionDie)),
+		filters.Arg("event", string(events.ActionDestroy)),
+	)
+
+	for {
+		if ctx.Err() != nil {
+			return nil
+		}
+
+		msgCh, errCh := w.cli.Events(ctx, events.ListOptions{Filters: eventFilter})
+		reopen := false
+
+		for !reopen {
+			select {
+			case <-ctx.Done():
+				return nil
+			case err, ok := <-errCh:
+				if !ok || ctx.Err() != nil {
+					return nil
+				}
+				if err != nil && !errors.Is(err, io.EOF) {
+					w.logger.Warn("docker event stream error; reconnecting", "err", err)
+				}
+				reopen = true
+			case msg, ok := <-msgCh:
+				if !ok {
+					reopen = true
+					continue
+				}
+				switch msg.Action {
+				case events.ActionStart:
+					w.trackContainer(ctx, msg.Actor.ID)
+				case events.ActionDie, events.ActionDestroy:
+					w.untrackContainer(msg.Actor.ID)
+				}
+			}
+		}
+
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(reconnectBackoff):
+		}
+	}
+}
+
+func (w *DockerWatcher) trackContainer(ctx context.Context, containerID string) {
+	inspect, err := w.cli.ContainerInspect(ctx, containerID)
+	if err != nil {
+		w.logger.Warn("inspect container failed", "container_id", containerID, "err", err)
+		return
+	}
+	if inspect.State == nil || inspect.State.Pid <= 0 {
+		return
+	}
+
+	cgroupID, err := resolveCgroupIDByPID(inspect.State.Pid)
+	if err != nil {
+		w.logger.Warn("resolve container cgroup failed", "container_id", containerID, "pid", inspect.State.Pid, "err", err)
+		return
+	}
+
+	var startedAt time.Time
+	if inspect.State.StartedAt != "" {
+		if parsed, parseErr := time.Parse(time.RFC3339Nano, inspect.State.StartedAt); parseErr == nil {
+			startedAt = parsed
+		}
+	}
+
+	var image string
+	var labels map[string]string
+	if inspect.Config != nil {
+		image = inspect.Config.Image
+		labels = inspect.Config.Labels
+	}
+
+	info := ContainerInfo{
+		ID:        inspect.ID,
+		Name:      strings.TrimPrefix(inspect.Name, "/"),
+		Image:     image,
+		CgroupID:  cgroupID,
+		Labels:    labels,
+		StartedAt: startedAt,
+	}
+	w.cache.Upsert(info)
+
+	if w.hooks.OnTrack != nil {
+		if err := w.hooks.OnTrack(cgroupID); err != nil {
+			w.logger.Warn("track cgroup hook failed", "container_id", info.ID, "cgroup_id", cgroupID, "err", err)
+		}
+	}
+}
+
+func (w *DockerWatcher) untrackContainer(containerID string) {
+	cgroupID, ok := w.cache.RemoveByID(containerID)
+	if !ok {
+		return
+	}
+	if w.hooks.OnUntrack != nil {
+		if err := w.hooks.OnUntrack(cgroupID); err != nil {
+			w.logger.Warn("untrack cgroup hook failed", "container_id", containerID, "cgroup_id", cgroupID, "err", err)
+		}
+	}
+}
