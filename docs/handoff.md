@@ -1,6 +1,6 @@
 # Session Handoff — ringwatch
 
-- **Current Phase:** Phase 1 — Step 1.3 (`internal/ebpf/gen.go` & `internal/ebpf/loader.go`)
+- **Current Phase:** Phase 1 — Step 1.4 (`internal/container`)
 - **Active Branch:** `main`
 - **Last Updated:** 2026-12-10
 - **Completed:**
@@ -8,15 +8,18 @@
   - Added `AGENTS.md`, `.agents/rules/*`, `docs/architecture.md`, `docs/roadmap.md`, and `docs/handoff.md`.
   - **Step 1.1:** Populated `go.mod` (`module github.com/DhruvPatel284/ringwatch`, `go 1.26`), `.gitignore` (binaries, `bpf/headers/vmlinux.h`, `bpf2go` generated `*_bpf*.go`/`*.o`, editor/OS files), and `Makefile` (`vmlinux`, `generate`, `build`, `build-linux`, `vet`, `test`, `test-race`, `fmt`, `tidy`, `clean`, `help` with `CGO_ENABLED=0`).
   - **Step 1.2:** Implemented `bpf/common.h` (`struct event`, 304 bytes, 8-byte aligned, zero implicit padding) and `bpf/exec_probe.c` (`SEC("tracepoint/sched/sched_process_exec")`, `tracked_cgroups` HashMap filter, `events` `BPF_MAP_TYPE_RINGBUF`, CO-RE `ppid`/`__data_loc_filename` reads, and `bpf_ringbuf_submit`/`bpf_ringbuf_discard`).
+  - **Step 1.3:** Added `github.com/cilium/ebpf v0.22.0` to `go.mod`/`go.sum`; wired `internal/ebpf/gen.go` (`//go:generate ... bpf2go -tags linux -type event exec ../../bpf/exec_probe.c`), `internal/ebpf/loader.go` (`//go:build linux`, `Loader` with `NewLoader`, `EventsMap`, `TrackCgroup`, `UntrackCgroup`, `Close`), and `internal/ebpf/loader_linux_test.go` (`//go:build linux`, `TestLoaderLifecycle`).
 - **Key Decisions Recorded:**
   - Project name: `ringwatch`
   - Go module path: `github.com/DhruvPatel284/ringwatch` targeting `go 1.26`.
-  - Stack: Go (`cilium/ebpf`, `bpf2go`, `CGO_ENABLED=0`) + C (`libbpf` CO-RE) + `BPF_MAP_TYPE_RINGBUF` + Docker Engine SDK.
+  - Stack: Go (`cilium/ebpf v0.22.0`, `bpf2go`, `CGO_ENABLED=0`) + C (`libbpf` CO-RE) + `BPF_MAP_TYPE_RINGBUF` + Docker Engine SDK.
   - `struct event` layout (304 bytes): `timestamp_ns` (`__u64`), `cgroup_id` (`__u64`), `pid` (`__u32`), `ppid` (`__u32`), `uid` (`__u32`), `event_type` (`__u32`), `comm[16]`, `filename[256]`.
+  - `internal/ebpf/loader.go` and `loader_linux_test.go` are gated with `//go:build linux` so pure-Go packages and Windows/macOS dev environments stay green with `go vet`/`go test`.
 - **Verification Status:**
-  - `bpf/common.h` and `bpf/exec_probe.c` written on Windows; C/eBPF compilation (`make vmlinux` / `make generate`) requires Linux (kernel >= 5.8, `clang`, `llvm`, `bpftool`, `/sys/kernel/btf/vmlinux`).
-  - `go vet ./...` and `go test ./...` remain blocked until Steps 1.3–1.7 populate the 0-byte starter `.go` files.
+  - `go vet ./internal/ebpf/...`, `go test ./internal/ebpf/...`, and `go test -race ./internal/ebpf/...` all pass on `windows/amd64` (exit code `0`).
+  - Full-repo `go vet ./...` / `go test ./...` still hits `EOF` on the remaining 0-byte starter `.go` files scheduled for Steps 1.4–1.7.
+  - `make generate` + `TestLoaderLifecycle` remain to be executed on a Linux host (kernel >= 5.8, `clang`, `llvm`, `bpftool`, `/sys/kernel/btf/vmlinux`).
 - **Exact Next Step:**
-  - Wire `internal/ebpf/gen.go` (`bpf2go`) and `internal/ebpf/loader.go` (Phase 1, Step 1.3).
+  - Build `internal/container` (`RuntimeResolver`, thread-safe `Cache`, Docker API sync + `/events` watcher) (Phase 1, Step 1.4).
 - **Open Blockers / Notes:**
   - Verify target Linux dev environment has kernel >= 5.8, `clang`, `llvm`, `bpftool`, and `/sys/kernel/btf/vmlinux` available for `make generate`.
