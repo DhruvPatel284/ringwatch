@@ -1,6 +1,6 @@
 # Session Handoff — ringwatch
 
-- **Current Phase:** Phase 1 — Step 1.5 (`internal/consumer/reader.go`)
+- **Current Phase:** Phase 1 — Step 1.6 (`internal/policy` & `internal/alert/sink.go`)
 - **Active Branch:** `main`
 - **Last Updated:** 2026-12-10
 - **Completed:**
@@ -10,17 +10,19 @@
   - **Step 1.2:** Implemented `bpf/common.h` (`struct event`, 304 bytes, 8-byte aligned) and `bpf/exec_probe.c` (`sched_process_exec` + `tracked_cgroups` + `events` ringbuf).
   - **Step 1.3:** Added `github.com/cilium/ebpf v0.22.0`; wired `internal/ebpf/gen.go`, `internal/ebpf/loader.go` (`//go:build linux`), and `internal/ebpf/loader_linux_test.go`.
   - **Step 1.4:** Added `github.com/docker/docker v28.5.2+incompatible`; implemented `internal/container/resolver.go` (`ContainerInfo`, `RuntimeResolver`), `internal/container/cache.go` (`sync.RWMutex` `Cache` with `Upsert`, `RemoveByID`, `RemoveByCgroup`, `LookupByCgroup`, `TrackedCgroups`, `Len`), `internal/container/docker.go` (`DockerWatcher` with `Sync`, `Watch`, `CgroupHooks`), `internal/container/cgroup_linux.go` / `cgroup_other.go`, and `internal/container/cache_test.go`.
+  - **Step 1.5:** Implemented `internal/consumer/reader.go` (`ExecEvent`, `EventHandler`, `sync.Pool`, `DecodeRawEvent`, bounded `Dispatcher` worker pool, `StatsSnapshot`, `MetricsHooks`), `internal/consumer/reader_linux.go` (`//go:build linux` `ringbuf.NewReader` loop), and `internal/consumer/reader_test.go`.
 - **Key Decisions Recorded:**
   - Project name: `ringwatch`
   - Go module path: `github.com/DhruvPatel284/ringwatch` (`go 1.26.0`).
   - Stack: Go (`cilium/ebpf v0.22.0`, `bpf2go`, `CGO_ENABLED=0`) + C (`libbpf` CO-RE) + `BPF_MAP_TYPE_RINGBUF` + Docker Engine SDK (`v28.5.2+incompatible`).
   - `struct event` layout (304 bytes): `timestamp_ns` (`__u64`), `cgroup_id` (`__u64`), `pid` (`__u32`), `ppid` (`__u32`), `uid` (`__u32`), `event_type` (`__u32`), `comm[16]`, `filename[256]`.
   - Linux cgroup ID resolution (`cgroup_linux.go`) reads `/proc/<pid>/cgroup` (supporting both cgroup v2 `0::<path>` and cgroup v1 fallback) and stats `/sys/fs/cgroup/...` to extract `syscall.Stat_t.Ino`, matching `bpf_get_current_cgroup_id()`.
+  - Consumer backpressure (`internal/consumer`): `Dispatcher` uses a `sync.Pool` of `*ExecEvent` and a bounded channel queue; when full, `SubmitRaw` drops immediately, returns the reset struct to the pool, and increments atomic `Dropped` + `MetricsHooks.OnDropped` instead of stalling the ringbuf reader.
 - **Verification Status:**
-  - `go vet ./internal/container/... ./internal/ebpf/...` and `GOOS=linux go vet ./internal/container/...` passed (exit code `0`).
-  - `go test -race -v ./internal/container/... ./internal/ebpf/...` passed (`TestCacheUpsertLookupAndRemove`, `TestCacheIsolation`, `TestCacheConcurrency` all green).
-  - Full-repo `go vet ./...` / `go test ./...` still hits `EOF` on the remaining 0-byte starter `.go` files scheduled for Steps 1.5–1.7.
+  - `go vet ./internal/consumer/... ./internal/container/... ./internal/ebpf/...` and `GOOS=linux go vet ./internal/consumer/...` passed (exit code `0`).
+  - `go test -race -v ./internal/consumer/...` passed (`TestDecodeRawEvent`, `TestExecEventReset`, `TestDispatcherBackpressureAndDrops`, `TestDispatcherDecodeErrorsAndCancellation` all green).
+  - Full-repo `go vet ./...` / `go test ./...` still hits `EOF` on the remaining 0-byte starter `.go` files scheduled for Steps 1.6–1.7.
 - **Exact Next Step:**
-  - Build `internal/consumer/reader.go` and `internal/consumer/reader_test.go` (Phase 1, Step 1.5).
+  - Build `internal/policy` (YAML schema + `exec` binary matcher) and `internal/alert/sink.go` (JSON stdout sink) (Phase 1, Step 1.6).
 - **Open Blockers / Notes:**
   - Verify target Linux dev environment has kernel >= 5.8, `clang`, `llvm`, `bpftool`, and `/sys/kernel/btf/vmlinux` available for `make generate`.
