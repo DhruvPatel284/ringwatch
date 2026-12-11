@@ -16,8 +16,9 @@ func buildRawEvent(order binary.ByteOrder, ev ExecEvent) []byte {
 	order.PutUint32(buf[20:24], ev.PPID)
 	order.PutUint32(buf[24:28], ev.UID)
 	order.PutUint32(buf[28:32], ev.EventType)
-	copy(buf[32:32+TaskCommLen], ev.Comm)
-	copy(buf[48:48+MaxFilenameLen], ev.Filename)
+	order.PutUint32(buf[32:36], ev.Flags)
+	copy(buf[40:40+TaskCommLen], ev.Comm)
+	copy(buf[56:56+MaxFilenameLen], ev.Filename)
 	return buf
 }
 
@@ -50,6 +51,27 @@ func TestDecodeRawEvent(t *testing.T) {
 	// Nil destination must fail validation.
 	if err := DecodeRawEvent(raw, nil); err == nil {
 		t.Fatal("DecodeRawEvent(nil) = nil, want error")
+	}
+
+	// File event with openat flags must decode cleanly.
+	fileWant := ExecEvent{
+		TimestampNs: 999999,
+		CgroupID:    112233,
+		PID:         5150,
+		PPID:        1,
+		UID:         0,
+		EventType:   EventTypeFile,
+		Flags:       0x80002, // O_RDWR | O_CLOEXEC
+		Comm:        "cat",
+		Filename:    "/etc/shadow",
+	}
+	fileRaw := buildRawEvent(binary.NativeEndian, fileWant)
+	var fileGot ExecEvent
+	if err := DecodeRawEvent(fileRaw, &fileGot); err != nil {
+		t.Fatalf("DecodeRawEvent(file) error = %v", err)
+	}
+	if fileGot != fileWant {
+		t.Fatalf("DecodeRawEvent(file) = %+v, want %+v", fileGot, fileWant)
 	}
 }
 

@@ -47,6 +47,8 @@ int handle_exec(struct trace_event_raw_sched_process_exec *ctx)
 	e->pid = (__u32)(bpf_get_current_pid_tgid() >> 32);
 	e->uid = (__u32)bpf_get_current_uid_gid();
 	e->event_type = EVENT_TYPE_EXEC;
+	e->flags = 0;
+	e->_pad = 0;
 
 	struct task_struct *task = (struct task_struct *)bpf_get_current_task();
 	e->ppid = BPF_CORE_READ(task, real_parent, tgid);

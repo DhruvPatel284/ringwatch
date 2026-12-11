@@ -10,7 +10,7 @@
 - [x] **Step 1.7:** Wire `cmd/ringwatch/main.go`, `rules/default.yaml`, `deploy/Dockerfile`, `deploy/docker-compose.yml`, and CI workflow.
 
 ## Phase 2: Multi-Syscall Coverage, Rate-Limited Alerting & Observability
-- [ ] **Step 2.1:** Add `bpf/file_probe.c` (`sys_enter_openat`) for sensitive path monitoring (`/etc/shadow`, credentials).
+- [x] **Step 2.1:** Add `bpf/file_probe.c` (`sys_enter_openat`) for sensitive path monitoring (`/etc/shadow`, credentials).
 - [ ] **Step 2.2:** Add `bpf/net_probe.c` (`sys_enter_connect`) for IPv4/IPv6 outbound connection monitoring.
 - [ ] **Step 2.3:** Extend `internal/policy` with path prefix/glob matchers, CIDR matchers, and severity levels.
 - [ ] **Step 2.4:** Add `internal/alert/dispatcher.go` (token-bucket deduplication + webhook sink) and `grpc_server.go` (`api/proto/v1/alert.proto`).
