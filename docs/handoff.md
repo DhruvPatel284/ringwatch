@@ -1,6 +1,6 @@
 # Session Handoff — ringwatch
 
-- **Current Phase:** Phase 2 — Step 2.4 (`internal/alert/dispatcher.go`, webhook sink, & `grpc_server.go`)
+- **Current Phase:** Phase 2 — Step 2.5 (`internal/telemetry/metrics.go`)
 - **Active Branch:** `main`
 - **Last Updated:** 2026-12-11
 - **Completed:**
@@ -16,6 +16,7 @@
   - **Step 2.1:** Added `bpf/file_probe.c` (`SEC("tracepoint/syscalls/sys_enter_openat")`, `tracked_cgroups` filter, `bpf_probe_read_user_str` on `ctx->args[1]`, `flags` from `ctx->args[2]`), updated `bpf/common.h` (`struct event` expanded to 312 bytes with `EVENT_TYPE_FILE = 2`, `flags`, `_pad`), updated `internal/ebpf/gen.go` (`file` `bpf2go` target) and `internal/ebpf/loader.go` (`MapReplacements` sharing `tracked_cgroups`/`events` + attaching `tpOpenat`), and updated `internal/consumer/reader.go` (`RawEventSize = 312`, `Flags`, `EventTypeFile`).
   - **Step 2.2:** Added `bpf/net_probe.c` (`SEC("tracepoint/syscalls/sys_enter_connect")`, `tracked_cgroups` filter, `AF_INET`/`AF_INET6` `sockaddr` parsing via `bpf_probe_read_user` + `bpf_ntohs`), updated `bpf/common.h` (`struct event` 328 bytes with `EVENT_TYPE_NET = 3`, `addr_family`, `dst_port`, `dst_ip[16]`), updated `internal/ebpf/gen.go` (`net` `bpf2go` target), `internal/ebpf/loader.go` (shared `tracked_cgroups`/`events` + `tpConnect`), and `internal/consumer/reader.go` (`RawEventSize = 328`, `AddrFamily`, `DstPort`, `DstIP`, `EventTypeNet`).
   - **Step 2.3:** Extended `internal/policy` (`schema.go`, `matcher.go`, `engine.go`, `engine_test.go`) to support `exec`, `file` (exact `paths`, boundary-safe `path_prefixes`, load-validated `globs`, `write_only`), and `net` (pre-parsed `netip.Prefix` `cidrs`, `netip.Addr` `ips`, `ports`, `port_ranges`); added optional `File`/`Network` fields to `alert.Alert`; wired `exec`/`file`/`net` routing in `cmd/ringwatch/run_linux.go`.
+  - **Step 2.4:** Added `google.golang.org/grpc v1.86.0` & `google.golang.org/protobuf v1.36.12`; created `api/proto/v1/alert.proto` (`AlertService.StreamAlerts`), `internal/alert/dispatcher.go` (bounded per-`(container_id, rule_id)` token-bucket `Dispatcher` + `WebhookSink` with retries), `internal/alert/grpc_server.go` (`GRPCServer` streaming with `JSONCodec` & non-blocking subscriber fan-out), and `internal/alert/dispatcher_test.go`.
 - **Key Decisions Recorded:**
   - Project name: `ringwatch`
   - Go module path: `github.com/DhruvPatel284/ringwatch` (`go 1.26.0`).
@@ -31,6 +32,6 @@
   - `CGO_ENABLED=0 go build -o bin/ringwatch.exe ./cmd/ringwatch` succeeded (exit code `0`).
   - Linux eBPF generation (`make generate`) and live container integration test remain to be verified on a Linux Docker host (kernel >= 5.8).
 - **Exact Next Step:**
-  - Begin Phase 2 — Step 2.4: Add `internal/alert/dispatcher.go` (token-bucket deduplication + webhook sink) and `grpc_server.go` (`api/proto/v1/alert.proto`).
+  - Begin Phase 2 — Step 2.5: Add `internal/telemetry/metrics.go` (`/metrics` Prometheus counters & latency histograms).
 - **Open Blockers / Notes:**
   - Verify target Linux dev environment has kernel >= 5.8, `clang`, `llvm`, `bpftool`, and `/sys/kernel/btf/vmlinux` available for `make generate`.

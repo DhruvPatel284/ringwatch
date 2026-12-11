@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package ringwatch.alert.v1;
+
+option go_package = "github.com/DhruvPatel284/ringwatch/api/proto/v1;alertv1";
+
+// Generate Go/gRPC stubs when protoc, protoc-gen-go, and protoc-gen-go-grpc are installed:
+//   protoc --go_out=. --go_opt=paths=source_relative \
+//          --go-grpc_out=. --go-grpc_opt=paths=source_relative \
+//          api/proto/v1/alert.proto
+
+// AlertService streams real-time container runtime security alerts.
+service AlertService {
+  rpc StreamAlerts(StreamAlertsRequest) returns (stream Alert);
+}
+
+message StreamAlertsRequest {
+  // Optional filters; empty means stream all alerts.
+  string min_severity = 1;
+  repeated string rule_ids = 2;
+  repeated string container_ids = 3;
+}
+
+message ProcessInfo {
+  uint32 pid = 1;
+  uint32 ppid = 2;
+  uint32 uid = 3;
+  string comm = 4;
+  string filename = 5;
+}
+
+message FileInfo {
+  string path = 1;
+  uint32 flags = 2;
+}
+
+message NetworkInfo {
+  string dst_ip = 1;
+  uint32 dst_port = 2;
+  string protocol = 3;
+}
+
+message ContainerMetadata {
+  string id = 1;
+  string name = 2;
+  string image = 3;
+  uint64 cgroup_id = 4;
+}
+
+message Alert {
+  int64 timestamp_unix_ns = 1;
+  string rule_id = 2;
+  string rule_name = 3;
+  string severity = 4;
+  string description = 5;
+  string event_type = 6;
+  ProcessInfo process = 7;
+  FileInfo file = 8;
+  NetworkInfo network = 9;
+  ContainerMetadata container = 10;
+}

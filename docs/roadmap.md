@@ -13,7 +13,7 @@
 - [x] **Step 2.1:** Add `bpf/file_probe.c` (`sys_enter_openat`) for sensitive path monitoring (`/etc/shadow`, credentials).
 - [x] **Step 2.2:** Add `bpf/net_probe.c` (`sys_enter_connect`) for IPv4/IPv6 outbound connection monitoring.
 - [x] **Step 2.3:** Extend `internal/policy` with path prefix/glob matchers, CIDR matchers, and severity levels.
-- [ ] **Step 2.4:** Add `internal/alert/dispatcher.go` (token-bucket deduplication + webhook sink) and `grpc_server.go` (`api/proto/v1/alert.proto`).
+- [x] **Step 2.4:** Add `internal/alert/dispatcher.go` (token-bucket deduplication + webhook sink) and `grpc_server.go` (`api/proto/v1/alert.proto`).
 - [ ] **Step 2.5:** Add `internal/telemetry/metrics.go` (`/metrics` Prometheus counters & latency histograms).
 
 ## Phase 3: Process Lineage, Baseline Drift & Benchmarks
