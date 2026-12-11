@@ -17,8 +17,11 @@ func buildRawEvent(order binary.ByteOrder, ev ExecEvent) []byte {
 	order.PutUint32(buf[24:28], ev.UID)
 	order.PutUint32(buf[28:32], ev.EventType)
 	order.PutUint32(buf[32:36], ev.Flags)
-	copy(buf[40:40+TaskCommLen], ev.Comm)
-	copy(buf[56:56+MaxFilenameLen], ev.Filename)
+	order.PutUint16(buf[36:38], ev.AddrFamily)
+	order.PutUint16(buf[38:40], ev.DstPort)
+	copy(buf[40:56], ev.DstIP[:])
+	copy(buf[56:56+TaskCommLen], ev.Comm)
+	copy(buf[72:72+MaxFilenameLen], ev.Filename)
 	return buf
 }
 
@@ -72,6 +75,28 @@ func TestDecodeRawEvent(t *testing.T) {
 	}
 	if fileGot != fileWant {
 		t.Fatalf("DecodeRawEvent(file) = %+v, want %+v", fileGot, fileWant)
+	}
+
+	// Net event with AF_INET + destination port must decode cleanly.
+	netWant := ExecEvent{
+		TimestampNs: 123456,
+		CgroupID:    445566,
+		PID:         9001,
+		PPID:        1,
+		UID:         1000,
+		EventType:   EventTypeNet,
+		AddrFamily:  2, // AF_INET
+		DstPort:     443,
+		DstIP:       [16]byte{93, 184, 216, 34},
+		Comm:        "curl",
+	}
+	netRaw := buildRawEvent(binary.NativeEndian, netWant)
+	var netGot ExecEvent
+	if err := DecodeRawEvent(netRaw, &netGot); err != nil {
+		t.Fatalf("DecodeRawEvent(net) error = %v", err)
+	}
+	if netGot != netWant {
+		t.Fatalf("DecodeRawEvent(net) = %+v, want %+v", netGot, netWant)
 	}
 }
 

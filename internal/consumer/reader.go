@@ -15,12 +15,14 @@ const (
 	// MaxFilenameLen matches MAX_FILENAME_LEN in bpf/common.h.
 	MaxFilenameLen = 256
 	// RawEventSize is the exact byte size of struct event in bpf/common.h.
-	RawEventSize = 312
+	RawEventSize = 328
 
 	// EventTypeExec matches EVENT_TYPE_EXEC in bpf/common.h.
 	EventTypeExec uint32 = 1
 	// EventTypeFile matches EVENT_TYPE_FILE in bpf/common.h.
 	EventTypeFile uint32 = 2
+	// EventTypeNet matches EVENT_TYPE_NET in bpf/common.h.
+	EventTypeNet uint32 = 3
 
 	defaultWorkers   = 4
 	defaultQueueSize = 1024
@@ -35,6 +37,9 @@ type ExecEvent struct {
 	UID         uint32
 	EventType   uint32
 	Flags       uint32
+	AddrFamily  uint16
+	DstPort     uint16
+	DstIP       [16]byte
 	Comm        string
 	Filename    string
 }
@@ -238,9 +243,11 @@ func DecodeRawEventOrder(raw []byte, order binary.ByteOrder, dst *ExecEvent) err
 	dst.UID = order.Uint32(raw[24:28])
 	dst.EventType = order.Uint32(raw[28:32])
 	dst.Flags = order.Uint32(raw[32:36])
-	// bytes 36..40 are explicit alignment padding (_pad)
-	dst.Comm = cString(raw[40 : 40+TaskCommLen])
-	dst.Filename = cString(raw[56 : 56+MaxFilenameLen])
+	dst.AddrFamily = order.Uint16(raw[36:38])
+	dst.DstPort = order.Uint16(raw[38:40])
+	copy(dst.DstIP[:], raw[40:56])
+	dst.Comm = cString(raw[56 : 56+TaskCommLen])
+	dst.Filename = cString(raw[72 : 72+MaxFilenameLen])
 	return nil
 }
 

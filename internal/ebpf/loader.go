@@ -21,13 +21,14 @@ type Loader struct {
 	mu       sync.Mutex
 	objs     execObjects
 	fileObjs fileObjects
+	netObjs  netObjects
 	links    []link.Link
 	closed   bool
 }
 
 // NewLoader removes the memlock rlimit (for pre-5.11 kernels), loads the
 // compiled eBPF objects (sharing tracked_cgroups and events maps across probes),
-// and attaches sched_process_exec and sys_enter_openat tracepoints.
+// and attaches sched_process_exec, sys_enter_openat, and sys_enter_connect.
 func NewLoader() (*Loader, error) {
 	if err := rlimit.RemoveMemlock(); err != nil {
 		return nil, fmt.Errorf("remove memlock rlimit: %w", err)
@@ -38,26 +39,40 @@ func NewLoader() (*Loader, error) {
 		return nil, fmt.Errorf("load exec bpf objects: %w", err)
 	}
 
+	sharedMaps := &ciliumebpf.CollectionOptions{
+		MapReplacements: map[string]*ciliumebpf.Map{
+			"tracked_cgroups": objs.TrackedCgroups,
+			"events":          objs.Events,
+		},
+	}
+
 	fileSpec, err := loadFile()
 	if err != nil {
 		_ = objs.Close()
 		return nil, fmt.Errorf("load file bpf spec: %w", err)
 	}
-
 	var fileObjs fileObjects
-	err = fileSpec.LoadAndAssign(&fileObjs, &ciliumebpf.CollectionOptions{
-		MapReplacements: map[string]*ciliumebpf.Map{
-			"tracked_cgroups": objs.TrackedCgroups,
-			"events":          objs.Events,
-		},
-	})
-	if err != nil {
+	if err := fileSpec.LoadAndAssign(&fileObjs, sharedMaps); err != nil {
 		_ = objs.Close()
 		return nil, fmt.Errorf("load file bpf objects: %w", err)
 	}
 
+	netSpec, err := loadNet()
+	if err != nil {
+		_ = fileObjs.Close()
+		_ = objs.Close()
+		return nil, fmt.Errorf("load net bpf spec: %w", err)
+	}
+	var netObjs netObjects
+	if err := netSpec.LoadAndAssign(&netObjs, sharedMaps); err != nil {
+		_ = fileObjs.Close()
+		_ = objs.Close()
+		return nil, fmt.Errorf("load net bpf objects: %w", err)
+	}
+
 	tpExec, err := link.Tracepoint("sched", "sched_process_exec", objs.HandleExec, nil)
 	if err != nil {
+		_ = netObjs.Close()
 		_ = fileObjs.Close()
 		_ = objs.Close()
 		return nil, fmt.Errorf("attach tracepoint sched/sched_process_exec: %w", err)
@@ -66,15 +81,27 @@ func NewLoader() (*Loader, error) {
 	tpOpenat, err := link.Tracepoint("syscalls", "sys_enter_openat", fileObjs.HandleOpenat, nil)
 	if err != nil {
 		_ = tpExec.Close()
+		_ = netObjs.Close()
 		_ = fileObjs.Close()
 		_ = objs.Close()
 		return nil, fmt.Errorf("attach tracepoint syscalls/sys_enter_openat: %w", err)
 	}
 
+	tpConnect, err := link.Tracepoint("syscalls", "sys_enter_connect", netObjs.HandleConnect, nil)
+	if err != nil {
+		_ = tpOpenat.Close()
+		_ = tpExec.Close()
+		_ = netObjs.Close()
+		_ = fileObjs.Close()
+		_ = objs.Close()
+		return nil, fmt.Errorf("attach tracepoint syscalls/sys_enter_connect: %w", err)
+	}
+
 	return &Loader{
 		objs:     objs,
 		fileObjs: fileObjs,
-		links:    []link.Link{tpExec, tpOpenat},
+		netObjs:  netObjs,
+		links:    []link.Link{tpExec, tpOpenat, tpConnect},
 	}, nil
 }
 
@@ -137,6 +164,9 @@ func (l *Loader) Close() error {
 				errs = append(errs, fmt.Errorf("close bpf link %d: %w", i, err))
 			}
 		}
+	}
+	if err := l.netObjs.Close(); err != nil {
+		errs = append(errs, fmt.Errorf("close net bpf objects: %w", err))
 	}
 	if err := l.fileObjs.Close(); err != nil {
 		errs = append(errs, fmt.Errorf("close file bpf objects: %w", err))

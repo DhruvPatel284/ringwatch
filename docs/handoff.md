@@ -1,6 +1,6 @@
 # Session Handoff — ringwatch
 
-- **Current Phase:** Phase 2 — Step 2.2 (`bpf/net_probe.c`)
+- **Current Phase:** Phase 2 — Step 2.3 (`internal/policy` file/net matchers)
 - **Active Branch:** `main`
 - **Last Updated:** 2026-12-11
 - **Completed:**
@@ -14,11 +14,12 @@
   - **Step 1.6:** Added `go.yaml.in/yaml/v3`; implemented `internal/alert/sink.go` (`Alert`, `ProcessInfo`, `ContainerMetadata`, `AlertSink`, `JSONStdoutSink`) + `sink_test.go`; implemented `internal/policy/schema.go` (`PolicyFile`, `Rule`, `MatchSpec`, `Validate`), `matcher.go` (`ExecInput`, pre-compiled `compiledExecRule`), `engine.go` (`Engine`, `NewEngine`, `EvaluateExec`) + `engine_test.go`.
   - **Step 1.7:** Implemented `internal/config/config.go` (`ParseFlags`, `Validate`, `SlogLevel`) + `config_test.go`, `cmd/ringwatch/main.go` + `run_linux.go` (`//go:build linux`) + `run_other.go` (`//go:build !linux`), `rules/default.yaml`, `deploy/Dockerfile`, `deploy/docker-compose.yml`, and `.github/workflows/ci.yml`. Phase 1 MVP is complete.
   - **Step 2.1:** Added `bpf/file_probe.c` (`SEC("tracepoint/syscalls/sys_enter_openat")`, `tracked_cgroups` filter, `bpf_probe_read_user_str` on `ctx->args[1]`, `flags` from `ctx->args[2]`), updated `bpf/common.h` (`struct event` expanded to 312 bytes with `EVENT_TYPE_FILE = 2`, `flags`, `_pad`), updated `internal/ebpf/gen.go` (`file` `bpf2go` target) and `internal/ebpf/loader.go` (`MapReplacements` sharing `tracked_cgroups`/`events` + attaching `tpOpenat`), and updated `internal/consumer/reader.go` (`RawEventSize = 312`, `Flags`, `EventTypeFile`).
+  - **Step 2.2:** Added `bpf/net_probe.c` (`SEC("tracepoint/syscalls/sys_enter_connect")`, `tracked_cgroups` filter, `AF_INET`/`AF_INET6` `sockaddr` parsing via `bpf_probe_read_user` + `bpf_ntohs`), updated `bpf/common.h` (`struct event` 328 bytes with `EVENT_TYPE_NET = 3`, `addr_family`, `dst_port`, `dst_ip[16]`), updated `internal/ebpf/gen.go` (`net` `bpf2go` target), `internal/ebpf/loader.go` (shared `tracked_cgroups`/`events` + `tpConnect`), and `internal/consumer/reader.go` (`RawEventSize = 328`, `AddrFamily`, `DstPort`, `DstIP`, `EventTypeNet`).
 - **Key Decisions Recorded:**
   - Project name: `ringwatch`
   - Go module path: `github.com/DhruvPatel284/ringwatch` (`go 1.26.0`).
   - Stack: Go (`cilium/ebpf v0.22.0`, `bpf2go`, `CGO_ENABLED=0`) + C (`libbpf` CO-RE) + `BPF_MAP_TYPE_RINGBUF` + Docker Engine SDK (`v28.5.2+incompatible`).
-  - `struct event` layout (312 bytes): `timestamp_ns` (`__u64`), `cgroup_id` (`__u64`), `pid` (`__u32`), `ppid` (`__u32`), `uid` (`__u32`), `event_type` (`__u32`), `flags` (`__u32`), `_pad` (`__u32`), `comm[16]`, `filename[256]`.
+  - `struct event` layout (328 bytes): `timestamp_ns` (`__u64`), `cgroup_id` (`__u64`), `pid` (`__u32`), `ppid` (`__u32`), `uid` (`__u32`), `event_type` (`__u32`), `flags` (`__u32`), `addr_family` (`__u16`), `dst_port` (`__u16`), `dst_ip[16]` (`__u8`), `comm[16]`, `filename[256]`.
   - Linux cgroup ID resolution (`cgroup_linux.go`) reads `/proc/<pid>/cgroup` (supporting both cgroup v2 `0::<path>` and cgroup v1 fallback) and stats `/sys/fs/cgroup/...` to extract `syscall.Stat_t.Ino`, matching `bpf_get_current_cgroup_id()`.
   - Consumer backpressure (`internal/consumer`): `Dispatcher` uses a `sync.Pool` of `*ExecEvent` and a bounded channel queue; when full, `SubmitRaw` drops immediately, returns the reset struct to the pool, and increments atomic `Dropped` + `MetricsHooks.OnDropped` instead of stalling the ringbuf reader.
   - Policy & Alerting (`internal/policy`, `internal/alert`): Uses `go.yaml.in/yaml/v3`; rules compile once at load time into O(1) `binaries`/`comms` sets and `prefixes` slices with zero regex/YAML overhead on the hot path. `Alert.Container` omits labels/env vars to prevent secret leakage.
@@ -29,6 +30,6 @@
   - `CGO_ENABLED=0 go build -o bin/ringwatch.exe ./cmd/ringwatch` succeeded (exit code `0`).
   - Linux eBPF generation (`make generate`) and live container integration test remain to be verified on a Linux Docker host (kernel >= 5.8).
 - **Exact Next Step:**
-  - Begin Phase 2 — Step 2.2: Add `bpf/net_probe.c` (`sys_enter_connect`) for IPv4/IPv6 outbound connection monitoring.
+  - Begin Phase 2 — Step 2.3: Extend `internal/policy` with path prefix/glob matchers, CIDR matchers, and severity levels.
 - **Open Blockers / Notes:**
   - Verify target Linux dev environment has kernel >= 5.8, `clang`, `llvm`, `bpftool`, and `/sys/kernel/btf/vmlinux` available for `make generate`.
