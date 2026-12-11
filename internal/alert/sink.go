@@ -27,6 +27,19 @@ type ContainerMetadata struct {
 	CgroupID uint64 `json:"cgroup_id"`
 }
 
+// FileInfo captures file-access attributes for sys_enter_openat alerts.
+type FileInfo struct {
+	Path  string `json:"path"`
+	Flags uint32 `json:"flags"`
+}
+
+// NetworkInfo captures destination endpoint attributes for sys_enter_connect alerts.
+type NetworkInfo struct {
+	DstIP    string `json:"dst_ip"`
+	DstPort  uint16 `json:"dst_port"`
+	Protocol string `json:"protocol,omitempty"`
+}
+
 // Alert represents a single policy violation emitted by the engine.
 type Alert struct {
 	Timestamp   time.Time          `json:"timestamp"`
@@ -36,6 +49,8 @@ type Alert struct {
 	Description string             `json:"description,omitempty"`
 	EventType   string             `json:"event_type"`
 	Process     ProcessInfo        `json:"process"`
+	File        *FileInfo          `json:"file,omitempty"`
+	Network     *NetworkInfo       `json:"network,omitempty"`
 	Container   *ContainerMetadata `json:"container,omitempty"`
 }
 

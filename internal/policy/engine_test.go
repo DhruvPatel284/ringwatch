@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -48,6 +49,42 @@ rules:
     match:
       comms:
         - ls
+  - id: file-sensitive-read
+    name: Sensitive Credential Access
+    type: file
+    severity: critical
+    match:
+      paths:
+        - /etc/shadow
+      globs:
+        - /root/.ssh/*
+  - id: file-etc-write
+    name: Write Under /etc
+    type: file
+    severity: high
+    match:
+      path_prefixes:
+        - /etc
+      write_only: true
+  - id: net-imds
+    name: Cloud Metadata Access
+    type: net
+    severity: critical
+    match:
+      ips:
+        - 169.254.169.254
+      ports:
+        - 80
+  - id: net-c2-cidr
+    name: Suspicious Outbound Range
+    type: net
+    severity: high
+    match:
+      cidrs:
+        - 10.20.0.0/16
+        - fd00::/8
+      port_ranges:
+        - 4444-4450
 `
 
 func TestParseAndEvaluateExec(t *testing.T) {
@@ -60,8 +97,8 @@ func TestParseAndEvaluateExec(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewEngine() error = %v", err)
 	}
-	if eng.RuleCount() != 3 {
-		t.Fatalf("RuleCount() = %d, want 3 (disabled rule excluded)", eng.RuleCount())
+	if eng.RuleCount() != 7 {
+		t.Fatalf("RuleCount() = %d, want 7 (disabled rule excluded)", eng.RuleCount())
 	}
 
 	cinfo := &container.ContainerInfo{
@@ -155,6 +192,130 @@ func TestParseAndEvaluateExec(t *testing.T) {
 	}
 }
 
+func TestEvaluateFileRules(t *testing.T) {
+	pf, err := ParsePolicy([]byte(samplePolicyYAML))
+	if err != nil {
+		t.Fatalf("ParsePolicy() error = %v", err)
+	}
+	eng, err := NewEngine(pf)
+	if err != nil {
+		t.Fatalf("NewEngine() error = %v", err)
+	}
+
+	cinfo := &container.ContainerInfo{ID: "cid-1", Name: "app", Image: "alpine:3.20", CgroupID: 10}
+
+	// Exact path match (/etc/shadow) with O_RDONLY (0) -> file-sensitive-read only (write_only skipped).
+	alerts := eng.Evaluate(EventInput{
+		EventType: RuleTypeFile,
+		PID:       11,
+		Comm:      "cat",
+		Filename:  "/etc/shadow",
+		Flags:     0,
+		Container: cinfo,
+	})
+	if len(alerts) != 1 || alerts[0].RuleID != "file-sensitive-read" || alerts[0].File == nil || alerts[0].File.Path != "/etc/shadow" {
+		t.Fatalf("expected file-sensitive-read alert, got %+v", alerts)
+	}
+
+	// Glob match (/root/.ssh/id_rsa).
+	alerts = eng.Evaluate(EventInput{
+		EventType: RuleTypeFile,
+		PID:       12,
+		Comm:      "scp",
+		Filename:  "/root/.ssh/id_rsa",
+		Container: cinfo,
+	})
+	if len(alerts) != 1 || alerts[0].RuleID != "file-sensitive-read" {
+		t.Fatalf("expected glob match for /root/.ssh/id_rsa, got %+v", alerts)
+	}
+
+	// Prefix boundary check: /etcetera/conf must NOT match /etc prefix.
+	alerts = eng.Evaluate(EventInput{
+		EventType: RuleTypeFile,
+		PID:       13,
+		Comm:      "sh",
+		Filename:  "/etcetera/conf",
+		Flags:     1, // O_WRONLY
+		Container: cinfo,
+	})
+	if len(alerts) != 0 {
+		t.Fatalf("expected 0 alerts for /etcetera/conf, got %+v", alerts)
+	}
+
+	// Prefix match with O_WRONLY (1) on /etc/hosts -> file-etc-write.
+	alerts = eng.Evaluate(EventInput{
+		EventType: RuleTypeFile,
+		PID:       14,
+		Comm:      "sh",
+		Filename:  "/etc/hosts",
+		Flags:     1, // O_WRONLY
+		Container: cinfo,
+	})
+	if len(alerts) != 1 || alerts[0].RuleID != "file-etc-write" || alerts[0].File.Flags != 1 {
+		t.Fatalf("expected file-etc-write alert, got %+v", alerts)
+	}
+}
+
+func TestEvaluateNetRules(t *testing.T) {
+	pf, err := ParsePolicy([]byte(samplePolicyYAML))
+	if err != nil {
+		t.Fatalf("ParsePolicy() error = %v", err)
+	}
+	eng, err := NewEngine(pf)
+	if err != nil {
+		t.Fatalf("NewEngine() error = %v", err)
+	}
+
+	// Exact IP + port match (IMDS).
+	alerts := eng.Evaluate(EventInput{
+		EventType: RuleTypeNet,
+		PID:       21,
+		Comm:      "curl",
+		DstIP:     netip.MustParseAddr("169.254.169.254"),
+		DstPort:   80,
+		Protocol:  "tcp",
+	})
+	if len(alerts) != 1 || alerts[0].RuleID != "net-imds" || alerts[0].Network == nil || alerts[0].Network.DstIP != "169.254.169.254" || alerts[0].Network.DstPort != 80 {
+		t.Fatalf("expected net-imds alert, got %+v", alerts)
+	}
+
+	// Port mismatch on IMDS IP -> no alert.
+	alerts = eng.Evaluate(EventInput{
+		EventType: RuleTypeNet,
+		PID:       22,
+		Comm:      "curl",
+		DstIP:     netip.MustParseAddr("169.254.169.254"),
+		DstPort:   443,
+	})
+	if len(alerts) != 0 {
+		t.Fatalf("expected 0 alerts for port mismatch, got %+v", alerts)
+	}
+
+	// IPv4 CIDR + port range match.
+	alerts = eng.Evaluate(EventInput{
+		EventType: RuleTypeNet,
+		PID:       23,
+		Comm:      "nc",
+		DstIP:     netip.MustParseAddr("10.20.5.9"),
+		DstPort:   4444,
+	})
+	if len(alerts) != 1 || alerts[0].RuleID != "net-c2-cidr" {
+		t.Fatalf("expected net-c2-cidr IPv4 alert, got %+v", alerts)
+	}
+
+	// IPv6 CIDR + port range match.
+	alerts = eng.Evaluate(EventInput{
+		EventType: RuleTypeNet,
+		PID:       24,
+		Comm:      "nc",
+		DstIP:     netip.MustParseAddr("fd12::1"),
+		DstPort:   4450,
+	})
+	if len(alerts) != 1 || alerts[0].RuleID != "net-c2-cidr" || alerts[0].Network.DstIP != "fd12::1" {
+		t.Fatalf("expected net-c2-cidr IPv6 alert, got %+v", alerts)
+	}
+}
+
 func TestPolicyValidationErrors(t *testing.T) {
 	cases := []struct {
 		name string
@@ -182,11 +343,35 @@ func TestPolicyValidationErrors(t *testing.T) {
 		},
 		{
 			name: "unsupported type",
-			yaml: "version: \"1\"\nrules:\n  - id: r1\n    name: A\n    type: net\n    severity: high\n    match:\n      comms: [sh]",
+			yaml: "version: \"1\"\nrules:\n  - id: r1\n    name: A\n    type: socket\n    severity: high\n    match:\n      comms: [sh]",
 		},
 		{
-			name: "empty matchers",
+			name: "empty exec matchers",
 			yaml: "version: \"1\"\nrules:\n  - id: r1\n    name: A\n    type: exec\n    severity: high\n    match: {}",
+		},
+		{
+			name: "invalid file glob",
+			yaml: "version: \"1\"\nrules:\n  - id: f1\n    name: Bad Glob\n    type: file\n    severity: high\n    match:\n      globs: [\"[unclosed\"]",
+		},
+		{
+			name: "empty file matchers",
+			yaml: "version: \"1\"\nrules:\n  - id: f2\n    name: Empty File\n    type: file\n    severity: low\n    match: {}",
+		},
+		{
+			name: "invalid net CIDR",
+			yaml: "version: \"1\"\nrules:\n  - id: n1\n    name: Bad CIDR\n    type: net\n    severity: high\n    match:\n      cidrs: [\"999.0.0.0/8\"]",
+		},
+		{
+			name: "invalid net IP",
+			yaml: "version: \"1\"\nrules:\n  - id: n2\n    name: Bad IP\n    type: net\n    severity: high\n    match:\n      ips: [\"not-an-ip\"]",
+		},
+		{
+			name: "invalid net port",
+			yaml: "version: \"1\"\nrules:\n  - id: n3\n    name: Bad Port\n    type: net\n    severity: high\n    match:\n      ports: [70000]",
+		},
+		{
+			name: "invalid net port range",
+			yaml: "version: \"1\"\nrules:\n  - id: n4\n    name: Bad Range\n    type: net\n    severity: high\n    match:\n      port_ranges: [\"9000-8000\"]",
 		},
 	}
 

@@ -2,15 +2,22 @@ package policy
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
+	"path"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
 
 const (
-	// RuleTypeExec identifies process execution rules (Phase 1).
+	// RuleTypeExec identifies process execution rules (sched_process_exec).
 	RuleTypeExec = "exec"
+	// RuleTypeFile identifies file-access rules (sys_enter_openat).
+	RuleTypeFile = "file"
+	// RuleTypeNet identifies outbound network connection rules (sys_enter_connect).
+	RuleTypeNet = "net"
 
 	SeverityLow      = "low"
 	SeverityMedium   = "medium"
@@ -43,11 +50,26 @@ func (r Rule) IsEnabled() bool {
 	return *r.Enabled
 }
 
-// MatchSpec defines Phase 1 exec matching criteria.
+// MatchSpec defines matching criteria for exec, file, and net rules.
 type MatchSpec struct {
-	Binaries   []string        `yaml:"binaries"`
-	Comms      []string        `yaml:"comms"`
-	Prefixes   []string        `yaml:"prefixes"`
+	// Exec matchers
+	Binaries []string `yaml:"binaries"`
+	Comms    []string `yaml:"comms"`
+	Prefixes []string `yaml:"prefixes"`
+
+	// File matchers
+	Paths        []string `yaml:"paths"`
+	PathPrefixes []string `yaml:"path_prefixes"`
+	Globs        []string `yaml:"globs"`
+	WriteOnly    bool     `yaml:"write_only"`
+
+	// Network matchers
+	CIDRs      []string `yaml:"cidrs"`
+	IPs        []string `yaml:"ips"`
+	Ports      []int    `yaml:"ports"`
+	PortRanges []string `yaml:"port_ranges"`
+
+	// Optional container scope filter
 	Containers ContainerFilter `yaml:"containers"`
 }
 
@@ -106,18 +128,86 @@ func (p *PolicyFile) Validate() error {
 		if r.Name == "" {
 			return fmt.Errorf("rule %q: name is required", r.ID)
 		}
-		if r.Type != RuleTypeExec {
-			return fmt.Errorf("rule %q: unsupported type %q", r.ID, r.Type)
-		}
 		if !isValidSeverity(r.Severity) {
 			return fmt.Errorf("rule %q: invalid severity %q", r.ID, r.Severity)
 		}
-		if len(r.Match.Binaries) == 0 && len(r.Match.Comms) == 0 && len(r.Match.Prefixes) == 0 {
-			return fmt.Errorf("rule %q: must specify at least one of binaries, comms, or prefixes", r.ID)
+
+		if err := validateRuleMatch(r); err != nil {
+			return err
 		}
 	}
 
 	return nil
+}
+
+func validateRuleMatch(r *Rule) error {
+	switch r.Type {
+	case RuleTypeExec:
+		if len(r.Match.Binaries) == 0 && len(r.Match.Comms) == 0 && len(r.Match.Prefixes) == 0 {
+			return fmt.Errorf("rule %q: exec rule must specify at least one of binaries, comms, or prefixes", r.ID)
+		}
+		return nil
+
+	case RuleTypeFile:
+		if len(r.Match.Paths) == 0 && len(r.Match.PathPrefixes) == 0 && len(r.Match.Globs) == 0 {
+			return fmt.Errorf("rule %q: file rule must specify at least one of paths, path_prefixes, or globs", r.ID)
+		}
+		for _, g := range r.Match.Globs {
+			g = strings.TrimSpace(g)
+			if g == "" {
+				return fmt.Errorf("rule %q: empty glob pattern", r.ID)
+			}
+			if _, err := path.Match(g, ""); err != nil {
+				return fmt.Errorf("rule %q: invalid glob pattern %q: %w", r.ID, g, err)
+			}
+		}
+		return nil
+
+	case RuleTypeNet:
+		if len(r.Match.CIDRs) == 0 && len(r.Match.IPs) == 0 && len(r.Match.Ports) == 0 && len(r.Match.PortRanges) == 0 {
+			return fmt.Errorf("rule %q: net rule must specify at least one of cidrs, ips, ports, or port_ranges", r.ID)
+		}
+		for _, c := range r.Match.CIDRs {
+			if _, err := netip.ParsePrefix(strings.TrimSpace(c)); err != nil {
+				return fmt.Errorf("rule %q: invalid CIDR %q: %w", r.ID, c, err)
+			}
+		}
+		for _, ip := range r.Match.IPs {
+			if _, err := netip.ParseAddr(strings.TrimSpace(ip)); err != nil {
+				return fmt.Errorf("rule %q: invalid IP %q: %w", r.ID, ip, err)
+			}
+		}
+		for _, port := range r.Match.Ports {
+			if port < 1 || port > 65535 {
+				return fmt.Errorf("rule %q: invalid port %d (must be 1..65535)", r.ID, port)
+			}
+		}
+		for _, pr := range r.Match.PortRanges {
+			if _, _, err := parsePortRange(pr); err != nil {
+				return fmt.Errorf("rule %q: %w", r.ID, err)
+			}
+		}
+		return nil
+
+	default:
+		return fmt.Errorf("rule %q: unsupported type %q", r.ID, r.Type)
+	}
+}
+
+func parsePortRange(raw string) (uint16, uint16, error) {
+	parts := strings.Split(strings.TrimSpace(raw), "-")
+	if len(parts) != 2 {
+		return 0, 0, fmt.Errorf("invalid port range %q (expected start-end)", raw)
+	}
+	start, err := strconv.Atoi(strings.TrimSpace(parts[0]))
+	if err != nil || start < 1 || start > 65535 {
+		return 0, 0, fmt.Errorf("invalid port range start in %q", raw)
+	}
+	end, err := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err != nil || end < 1 || end > 65535 || end < start {
+		return 0, 0, fmt.Errorf("invalid port range end in %q", raw)
+	}
+	return uint16(start), uint16(end), nil
 }
 
 func isValidSeverity(s string) bool {
