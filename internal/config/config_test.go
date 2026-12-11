@@ -24,11 +24,12 @@ func TestParseFlagsCustomAndValidation(t *testing.T) {
 		"--workers", "8",
 		"--queue-size", "2048",
 		"--log-level", "DEBUG",
+		"--metrics-addr", ":9090",
 	})
 	if err != nil {
 		t.Fatalf("ParseFlags(custom) error = %v", err)
 	}
-	if cfg.RulesPath != "/etc/ringwatch/rules.yaml" || cfg.Workers != 8 || cfg.QueueSize != 2048 || cfg.SlogLevel() != slog.LevelDebug {
+	if cfg.RulesPath != "/etc/ringwatch/rules.yaml" || cfg.Workers != 8 || cfg.QueueSize != 2048 || cfg.SlogLevel() != slog.LevelDebug || cfg.MetricsAddr != ":9090" {
 		t.Fatalf("unexpected custom config: %+v", cfg)
 	}
 

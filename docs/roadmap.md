@@ -14,7 +14,7 @@
 - [x] **Step 2.2:** Add `bpf/net_probe.c` (`sys_enter_connect`) for IPv4/IPv6 outbound connection monitoring.
 - [x] **Step 2.3:** Extend `internal/policy` with path prefix/glob matchers, CIDR matchers, and severity levels.
 - [x] **Step 2.4:** Add `internal/alert/dispatcher.go` (token-bucket deduplication + webhook sink) and `grpc_server.go` (`api/proto/v1/alert.proto`).
-- [ ] **Step 2.5:** Add `internal/telemetry/metrics.go` (`/metrics` Prometheus counters & latency histograms).
+- [x] **Step 2.5:** Add `internal/telemetry/metrics.go` (`/metrics` Prometheus counters & latency histograms).
 
 ## Phase 3: Process Lineage, Baseline Drift & Benchmarks
 - [ ] **Step 3.1:** Build `internal/lineage/tree.go` (`PID -> PPID/binary` tracking) for suspicious parent-child rules (e.g., `node -> /bin/sh`).

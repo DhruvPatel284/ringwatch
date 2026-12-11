@@ -1,6 +1,6 @@
 # Session Handoff — ringwatch
 
-- **Current Phase:** Phase 2 — Step 2.5 (`internal/telemetry/metrics.go`)
+- **Current Phase:** Phase 2 Complete — Ready for Phase 3, Step 3.1 (`internal/lineage/tree.go`)
 - **Active Branch:** `main`
 - **Last Updated:** 2026-12-11
 - **Completed:**
@@ -17,6 +17,7 @@
   - **Step 2.2:** Added `bpf/net_probe.c` (`SEC("tracepoint/syscalls/sys_enter_connect")`, `tracked_cgroups` filter, `AF_INET`/`AF_INET6` `sockaddr` parsing via `bpf_probe_read_user` + `bpf_ntohs`), updated `bpf/common.h` (`struct event` 328 bytes with `EVENT_TYPE_NET = 3`, `addr_family`, `dst_port`, `dst_ip[16]`), updated `internal/ebpf/gen.go` (`net` `bpf2go` target), `internal/ebpf/loader.go` (shared `tracked_cgroups`/`events` + `tpConnect`), and `internal/consumer/reader.go` (`RawEventSize = 328`, `AddrFamily`, `DstPort`, `DstIP`, `EventTypeNet`).
   - **Step 2.3:** Extended `internal/policy` (`schema.go`, `matcher.go`, `engine.go`, `engine_test.go`) to support `exec`, `file` (exact `paths`, boundary-safe `path_prefixes`, load-validated `globs`, `write_only`), and `net` (pre-parsed `netip.Prefix` `cidrs`, `netip.Addr` `ips`, `ports`, `port_ranges`); added optional `File`/`Network` fields to `alert.Alert`; wired `exec`/`file`/`net` routing in `cmd/ringwatch/run_linux.go`.
   - **Step 2.4:** Added `google.golang.org/grpc v1.86.0` & `google.golang.org/protobuf v1.36.12`; created `api/proto/v1/alert.proto` (`AlertService.StreamAlerts`), `internal/alert/dispatcher.go` (bounded per-`(container_id, rule_id)` token-bucket `Dispatcher` + `WebhookSink` with retries), `internal/alert/grpc_server.go` (`GRPCServer` streaming with `JSONCodec` & non-blocking subscriber fan-out), and `internal/alert/dispatcher_test.go`.
+  - **Step 2.5:** Added `github.com/prometheus/client_golang v1.25.0`; implemented `internal/telemetry/metrics.go` (isolated `prometheus.NewRegistry()` with low-cardinality counters, `tracked_containers` gauge, latency histograms, and `/metrics` HTTP server with `ctx` shutdown) + `metrics_test.go`; added `--metrics-addr` to `internal/config/config.go`, `AlertMetricsHooks` to `internal/alert/dispatcher.go`, and full telemetry wiring in `cmd/ringwatch/run_linux.go`. Phase 2 is complete.
 - **Key Decisions Recorded:**
   - Project name: `ringwatch`
   - Go module path: `github.com/DhruvPatel284/ringwatch` (`go 1.26.0`).
@@ -32,6 +33,6 @@
   - `CGO_ENABLED=0 go build -o bin/ringwatch.exe ./cmd/ringwatch` succeeded (exit code `0`).
   - Linux eBPF generation (`make generate`) and live container integration test remain to be verified on a Linux Docker host (kernel >= 5.8).
 - **Exact Next Step:**
-  - Begin Phase 2 — Step 2.5: Add `internal/telemetry/metrics.go` (`/metrics` Prometheus counters & latency histograms).
+  - Begin Phase 3 — Step 3.1: Build `internal/lineage/tree.go` (`PID -> PPID/binary` tracking) for suspicious parent-child rules (e.g., `node -> /bin/sh`).
 - **Open Blockers / Notes:**
   - Verify target Linux dev environment has kernel >= 5.8, `clang`, `llvm`, `bpftool`, and `/sys/kernel/btf/vmlinux` available for `make generate`.

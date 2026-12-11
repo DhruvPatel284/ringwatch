@@ -16,10 +16,11 @@ const (
 
 // Config holds runtime configuration for the ringwatch CLI.
 type Config struct {
-	RulesPath string
-	Workers   int
-	QueueSize int
-	LogLevel  string
+	RulesPath   string
+	Workers     int
+	QueueSize   int
+	LogLevel    string
+	MetricsAddr string
 }
 
 // Default returns a Config populated with production defaults.
@@ -40,6 +41,7 @@ func ParseFlags(args []string) (Config, error) {
 	fs.IntVar(&cfg.Workers, "workers", cfg.Workers, "number of event consumer workers")
 	fs.IntVar(&cfg.QueueSize, "queue-size", cfg.QueueSize, "bounded consumer queue capacity")
 	fs.StringVar(&cfg.LogLevel, "log-level", cfg.LogLevel, "log level (debug, info, warn, error)")
+	fs.StringVar(&cfg.MetricsAddr, "metrics-addr", cfg.MetricsAddr, "optional HTTP listen address for /metrics (e.g. :9090)")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -54,6 +56,7 @@ func ParseFlags(args []string) (Config, error) {
 func (c *Config) Validate() error {
 	c.RulesPath = strings.TrimSpace(c.RulesPath)
 	c.LogLevel = strings.ToLower(strings.TrimSpace(c.LogLevel))
+	c.MetricsAddr = strings.TrimSpace(c.MetricsAddr)
 
 	if c.RulesPath == "" {
 		return fmt.Errorf("rules path must not be empty")

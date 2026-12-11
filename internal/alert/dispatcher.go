@@ -37,6 +37,13 @@ type tokenBucket struct {
 	lastSeen   time.Time
 }
 
+// AlertMetricsHooks allows external telemetry to observe alert dispatch outcomes.
+type AlertMetricsHooks struct {
+	OnDispatched func()
+	OnSuppressed func()
+	OnSinkError  func()
+}
+
 // DispatcherConfig configures per-(container_id, rule_id) token-bucket rate
 // limiting and bounded bucket eviction.
 type DispatcherConfig struct {
@@ -45,6 +52,7 @@ type DispatcherConfig struct {
 	BucketTTL      time.Duration
 	MaxBuckets     int
 	Now            func() time.Time
+	Hooks          AlertMetricsHooks
 }
 
 // DispatcherStats holds atomic counters for dispatched, suppressed, and failed alerts.
@@ -63,6 +71,7 @@ type Dispatcher struct {
 	bucketTTL     time.Duration
 	maxBuckets    int
 	nowFn         func() time.Time
+	hooks         AlertMetricsHooks
 	mu            sync.Mutex
 	buckets       map[dedupKey]*tokenBucket
 	dispatchedCnt atomic.Uint64
@@ -107,6 +116,7 @@ func NewDispatcher(cfg DispatcherConfig, sinks ...AlertSink) *Dispatcher {
 		bucketTTL:   ttl,
 		maxBuckets:  maxBuckets,
 		nowFn:       nowFn,
+		hooks:       cfg.Hooks,
 		buckets:     make(map[dedupKey]*tokenBucket),
 	}
 }
@@ -126,14 +136,23 @@ func (d *Dispatcher) Emit(ctx context.Context, alert Alert) error {
 
 	if !d.allow(key) {
 		d.suppressedCnt.Add(1)
+		if d.hooks.OnSuppressed != nil {
+			d.hooks.OnSuppressed()
+		}
 		return nil
 	}
 
 	d.dispatchedCnt.Add(1)
+	if d.hooks.OnDispatched != nil {
+		d.hooks.OnDispatched()
+	}
 	var errs []error
 	for _, sink := range d.sinks {
 		if err := sink.Emit(ctx, alert); err != nil {
 			d.sinkErrorsCnt.Add(1)
+			if d.hooks.OnSinkError != nil {
+				d.hooks.OnSinkError()
+			}
 			errs = append(errs, err)
 		}
 	}
