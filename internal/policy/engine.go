@@ -121,6 +121,7 @@ func buildAlert(rule Rule, ts time.Time, in EventInput) alert.Alert {
 		Severity:    rule.Severity,
 		Description: rule.Description,
 		EventType:   in.EventType,
+		Action:      rule.Action,
 		Process: alert.ProcessInfo{
 			PID:            in.PID,
 			PPID:           in.PPID,

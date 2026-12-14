@@ -78,6 +78,20 @@ func (w *DockerWatcher) Close() error {
 	return w.cli.Close()
 }
 
+// PauseContainer pauses a running container via the Docker Engine API.
+func (w *DockerWatcher) PauseContainer(ctx context.Context, containerID string) error {
+	if w.cli == nil {
+		return errors.New("docker client is not initialized")
+	}
+	if containerID == "" {
+		return errors.New("container ID must not be empty")
+	}
+	if err := w.cli.ContainerPause(ctx, containerID); err != nil {
+		return fmt.Errorf("pause container %s: %w", containerID, err)
+	}
+	return nil
+}
+
 // Sync lists currently running containers and populates the cache + cgroup hooks.
 func (w *DockerWatcher) Sync(ctx context.Context) error {
 	containers, err := w.cli.ContainerList(ctx, container.ListOptions{})

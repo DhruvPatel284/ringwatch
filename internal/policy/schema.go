@@ -23,6 +23,10 @@ const (
 	SeverityMedium   = "medium"
 	SeverityHigh     = "high"
 	SeverityCritical = "critical"
+
+	ActionNone           = "alert"
+	ActionKillProcess    = "kill"
+	ActionPauseContainer = "pause"
 )
 
 // PolicyFile is the top-level YAML structure for ringwatch policy rules.
@@ -38,6 +42,7 @@ type Rule struct {
 	Description string    `yaml:"description"`
 	Type        string    `yaml:"type"`
 	Severity    string    `yaml:"severity"`
+	Action      string    `yaml:"action,omitempty"`
 	Enabled     *bool     `yaml:"enabled,omitempty"`
 	Match       MatchSpec `yaml:"match"`
 }
@@ -118,6 +123,10 @@ func (p *PolicyFile) Validate() error {
 		r.Name = strings.TrimSpace(r.Name)
 		r.Type = strings.ToLower(strings.TrimSpace(r.Type))
 		r.Severity = strings.ToLower(strings.TrimSpace(r.Severity))
+		r.Action = strings.ToLower(strings.TrimSpace(r.Action))
+		if r.Action == "" {
+			r.Action = ActionNone
+		}
 
 		if r.ID == "" {
 			return fmt.Errorf("rule[%d]: id is required", i)
@@ -132,6 +141,9 @@ func (p *PolicyFile) Validate() error {
 		}
 		if !isValidSeverity(r.Severity) {
 			return fmt.Errorf("rule %q: invalid severity %q", r.ID, r.Severity)
+		}
+		if !isValidAction(r.Action) {
+			return fmt.Errorf("rule %q: invalid action %q (expected alert, kill, or pause)", r.ID, r.Action)
 		}
 
 		if err := validateRuleMatch(r); err != nil {
@@ -215,6 +227,15 @@ func parsePortRange(raw string) (uint16, uint16, error) {
 func isValidSeverity(s string) bool {
 	switch s {
 	case SeverityLow, SeverityMedium, SeverityHigh, SeverityCritical:
+		return true
+	default:
+		return false
+	}
+}
+
+func isValidAction(a string) bool {
+	switch a {
+	case ActionNone, ActionKillProcess, ActionPauseContainer:
 		return true
 	default:
 		return false

@@ -16,13 +16,14 @@ const (
 
 // Config holds runtime configuration for the ringwatch CLI.
 type Config struct {
-	RulesPath    string
-	Workers      int
-	QueueSize    int
-	LogLevel     string
-	MetricsAddr  string
-	LearnOut     string
-	BaselinePath string
+	RulesPath         string
+	Workers           int
+	QueueSize         int
+	LogLevel          string
+	MetricsAddr       string
+	LearnOut          string
+	BaselinePath      string
+	EnableContainment bool
 }
 
 // Default returns a Config populated with production defaults.
@@ -46,6 +47,7 @@ func ParseFlags(args []string) (Config, error) {
 	fs.StringVar(&cfg.MetricsAddr, "metrics-addr", cfg.MetricsAddr, "optional HTTP listen address for /metrics (e.g. :9090)")
 	fs.StringVar(&cfg.LearnOut, "learn-out", cfg.LearnOut, "optional path to export learned baseline YAML on exit")
 	fs.StringVar(&cfg.BaselinePath, "baseline", cfg.BaselinePath, "optional baseline YAML path for drift detection")
+	fs.BoolVar(&cfg.EnableContainment, "enable-containment", false, "enable explicit rule containment actions (kill/pause); disabled by default")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err

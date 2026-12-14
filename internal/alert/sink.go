@@ -42,6 +42,13 @@ type NetworkInfo struct {
 	Protocol string `json:"protocol,omitempty"`
 }
 
+// ContainmentStatus records the outcome of an optional containment action.
+type ContainmentStatus struct {
+	Action  string `json:"action"`
+	Status  string `json:"status"` // "applied", "skipped_disabled", "failed", "none"
+	Message string `json:"message,omitempty"`
+}
+
 // Alert represents a single policy violation emitted by the engine.
 type Alert struct {
 	Timestamp   time.Time          `json:"timestamp"`
@@ -50,6 +57,8 @@ type Alert struct {
 	Severity    string             `json:"severity"`
 	Description string             `json:"description,omitempty"`
 	EventType   string             `json:"event_type"`
+	Action      string             `json:"action,omitempty"`
+	Containment *ContainmentStatus `json:"containment,omitempty"`
 	Process     ProcessInfo        `json:"process"`
 	File        *FileInfo          `json:"file,omitempty"`
 	Network     *NetworkInfo       `json:"network,omitempty"`

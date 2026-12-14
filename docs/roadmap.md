@@ -19,5 +19,5 @@
 ## Phase 3: Process Lineage, Baseline Drift & Benchmarks
 - [x] **Step 3.1:** Build `internal/lineage/tree.go` (`PID -> PPID/binary` tracking) for suspicious parent-child rules (e.g., `node -> /bin/sh`).
 - [x] **Step 3.2:** Build `internal/policy/baseline.go` (learn mode to generate starter YAML allowlists & flag drift).
-- [ ] **Step 3.3:** Add optional explicit containment actions (`kill`/`pause`, disabled by default).
+- [x] **Step 3.3:** Add optional explicit containment actions (`kill`/`pause`, disabled by default).
 - [ ] **Step 3.4:** Run `scripts/bench_syscalls.sh`, capture `pprof` profiles, and document reproducible benchmarks in `README.md`.

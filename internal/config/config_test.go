@@ -27,11 +27,12 @@ func TestParseFlagsCustomAndValidation(t *testing.T) {
 		"--metrics-addr", ":9090",
 		"--learn-out", "/tmp/learned.yaml",
 		"--baseline", "/etc/ringwatch/baseline.yaml",
+		"--enable-containment",
 	})
 	if err != nil {
 		t.Fatalf("ParseFlags(custom) error = %v", err)
 	}
-	if cfg.RulesPath != "/etc/ringwatch/rules.yaml" || cfg.Workers != 8 || cfg.QueueSize != 2048 || cfg.SlogLevel() != slog.LevelDebug || cfg.MetricsAddr != ":9090" || cfg.LearnOut != "/tmp/learned.yaml" || cfg.BaselinePath != "/etc/ringwatch/baseline.yaml" {
+	if cfg.RulesPath != "/etc/ringwatch/rules.yaml" || cfg.Workers != 8 || cfg.QueueSize != 2048 || cfg.SlogLevel() != slog.LevelDebug || cfg.MetricsAddr != ":9090" || cfg.LearnOut != "/tmp/learned.yaml" || cfg.BaselinePath != "/etc/ringwatch/baseline.yaml" || !cfg.EnableContainment {
 		t.Fatalf("unexpected custom config: %+v", cfg)
 	}
 
