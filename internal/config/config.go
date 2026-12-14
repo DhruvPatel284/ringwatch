@@ -16,11 +16,13 @@ const (
 
 // Config holds runtime configuration for the ringwatch CLI.
 type Config struct {
-	RulesPath   string
-	Workers     int
-	QueueSize   int
-	LogLevel    string
-	MetricsAddr string
+	RulesPath    string
+	Workers      int
+	QueueSize    int
+	LogLevel     string
+	MetricsAddr  string
+	LearnOut     string
+	BaselinePath string
 }
 
 // Default returns a Config populated with production defaults.
@@ -42,6 +44,8 @@ func ParseFlags(args []string) (Config, error) {
 	fs.IntVar(&cfg.QueueSize, "queue-size", cfg.QueueSize, "bounded consumer queue capacity")
 	fs.StringVar(&cfg.LogLevel, "log-level", cfg.LogLevel, "log level (debug, info, warn, error)")
 	fs.StringVar(&cfg.MetricsAddr, "metrics-addr", cfg.MetricsAddr, "optional HTTP listen address for /metrics (e.g. :9090)")
+	fs.StringVar(&cfg.LearnOut, "learn-out", cfg.LearnOut, "optional path to export learned baseline YAML on exit")
+	fs.StringVar(&cfg.BaselinePath, "baseline", cfg.BaselinePath, "optional baseline YAML path for drift detection")
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, err
@@ -57,6 +61,8 @@ func (c *Config) Validate() error {
 	c.RulesPath = strings.TrimSpace(c.RulesPath)
 	c.LogLevel = strings.ToLower(strings.TrimSpace(c.LogLevel))
 	c.MetricsAddr = strings.TrimSpace(c.MetricsAddr)
+	c.LearnOut = strings.TrimSpace(c.LearnOut)
+	c.BaselinePath = strings.TrimSpace(c.BaselinePath)
 
 	if c.RulesPath == "" {
 		return fmt.Errorf("rules path must not be empty")

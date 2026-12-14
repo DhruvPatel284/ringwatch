@@ -1,6 +1,6 @@
 # Session Handoff — ringwatch
 
-- **Current Phase:** Phase 3 — Step 3.2 (`internal/policy/baseline.go`)
+- **Current Phase:** Phase 3 — Step 3.3 (Optional Containment Actions `kill`/`pause`)
 - **Active Branch:** `main`
 - **Last Updated:** 2026-12-14
 - **Completed:**
@@ -19,6 +19,7 @@
   - **Step 2.4:** Added `google.golang.org/grpc v1.86.0` & `google.golang.org/protobuf v1.36.12`; created `api/proto/v1/alert.proto` (`AlertService.StreamAlerts`), `internal/alert/dispatcher.go` (bounded per-`(container_id, rule_id)` token-bucket `Dispatcher` + `WebhookSink` with retries), `internal/alert/grpc_server.go` (`GRPCServer` streaming with `JSONCodec` & non-blocking subscriber fan-out), and `internal/alert/dispatcher_test.go`.
   - **Step 2.5:** Added `github.com/prometheus/client_golang v1.25.0`; implemented `internal/telemetry/metrics.go` (isolated `prometheus.NewRegistry()` with low-cardinality counters, `tracked_containers` gauge, latency histograms, and `/metrics` HTTP server with `ctx` shutdown) + `metrics_test.go`; added `--metrics-addr` to `internal/config/config.go`, `AlertMetricsHooks` to `internal/alert/dispatcher.go`, and full telemetry wiring in `cmd/ringwatch/run_linux.go`. Phase 2 is complete.
   - **Step 3.1:** Implemented `internal/lineage/tree.go` (`Tree` keyed by `(CgroupID, PID)`, `RecordExec`, `Parent`, `Ancestors` with cycle/self-parent/depth guards, `RemoveProcess`, `RemoveCgroup`, TTL + `MaxNodes` eviction) + `tree_test.go`; integrated `parent_comms` / `parent_binaries` matching in `internal/policy`, `ParentComm`/`ParentFilename` in `alert.ProcessInfo`, and lineage tracking + container cleanup in `cmd/ringwatch/run_linux.go`.
+  - **Step 3.2:** Implemented `internal/policy/baseline.go` (`Baseline` with `sync.RWMutex`, per-image scopes, bounded `MaxScopes`/`MaxEntriesPerScope`, `Observe`, `CheckDrift`, `ExportPolicy`/`ExportYAML`/`ExportToFile`, `LoadBaselineFromFile`) + `baseline_test.go`; added `--learn-out` and `--baseline` flags in `internal/config/config.go` and wired learn/drift mode in `cmd/ringwatch/run_linux.go`.
 - **Key Decisions Recorded:**
   - Project name: `ringwatch`
   - Go module path: `github.com/DhruvPatel284/ringwatch` (`go 1.26.0`).
@@ -34,6 +35,6 @@
   - `CGO_ENABLED=0 go build -o bin/ringwatch.exe ./cmd/ringwatch` succeeded (exit code `0`).
   - Linux eBPF generation (`make generate`) and live container integration test remain to be verified on a Linux Docker host (kernel >= 5.8).
 - **Exact Next Step:**
-  - Begin Phase 3 — Step 3.2: Build `internal/policy/baseline.go` (learn mode to generate starter YAML allowlists & flag drift).
+  - Begin Phase 3 — Step 3.3: Add optional explicit containment actions (`kill`/`pause`, disabled by default).
 - **Open Blockers / Notes:**
   - Verify target Linux dev environment has kernel >= 5.8, `clang`, `llvm`, `bpftool`, and `/sys/kernel/btf/vmlinux` available for `make generate`.
