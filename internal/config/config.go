@@ -21,6 +21,7 @@ type Config struct {
 	QueueSize         int
 	LogLevel          string
 	MetricsAddr       string
+	PprofAddr         string
 	LearnOut          string
 	BaselinePath      string
 	EnableContainment bool
@@ -45,6 +46,7 @@ func ParseFlags(args []string) (Config, error) {
 	fs.IntVar(&cfg.QueueSize, "queue-size", cfg.QueueSize, "bounded consumer queue capacity")
 	fs.StringVar(&cfg.LogLevel, "log-level", cfg.LogLevel, "log level (debug, info, warn, error)")
 	fs.StringVar(&cfg.MetricsAddr, "metrics-addr", cfg.MetricsAddr, "optional HTTP listen address for /metrics (e.g. :9090)")
+	fs.StringVar(&cfg.PprofAddr, "pprof-addr", cfg.PprofAddr, "optional localhost HTTP listen address for /debug/pprof (e.g. 127.0.0.1:6060)")
 	fs.StringVar(&cfg.LearnOut, "learn-out", cfg.LearnOut, "optional path to export learned baseline YAML on exit")
 	fs.StringVar(&cfg.BaselinePath, "baseline", cfg.BaselinePath, "optional baseline YAML path for drift detection")
 	fs.BoolVar(&cfg.EnableContainment, "enable-containment", false, "enable explicit rule containment actions (kill/pause); disabled by default")
@@ -63,6 +65,7 @@ func (c *Config) Validate() error {
 	c.RulesPath = strings.TrimSpace(c.RulesPath)
 	c.LogLevel = strings.ToLower(strings.TrimSpace(c.LogLevel))
 	c.MetricsAddr = strings.TrimSpace(c.MetricsAddr)
+	c.PprofAddr = strings.TrimSpace(c.PprofAddr)
 	c.LearnOut = strings.TrimSpace(c.LearnOut)
 	c.BaselinePath = strings.TrimSpace(c.BaselinePath)
 

@@ -25,6 +25,7 @@ func TestParseFlagsCustomAndValidation(t *testing.T) {
 		"--queue-size", "2048",
 		"--log-level", "DEBUG",
 		"--metrics-addr", ":9090",
+		"--pprof-addr", "127.0.0.1:6060",
 		"--learn-out", "/tmp/learned.yaml",
 		"--baseline", "/etc/ringwatch/baseline.yaml",
 		"--enable-containment",
@@ -32,7 +33,7 @@ func TestParseFlagsCustomAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseFlags(custom) error = %v", err)
 	}
-	if cfg.RulesPath != "/etc/ringwatch/rules.yaml" || cfg.Workers != 8 || cfg.QueueSize != 2048 || cfg.SlogLevel() != slog.LevelDebug || cfg.MetricsAddr != ":9090" || cfg.LearnOut != "/tmp/learned.yaml" || cfg.BaselinePath != "/etc/ringwatch/baseline.yaml" || !cfg.EnableContainment {
+	if cfg.RulesPath != "/etc/ringwatch/rules.yaml" || cfg.Workers != 8 || cfg.QueueSize != 2048 || cfg.SlogLevel() != slog.LevelDebug || cfg.MetricsAddr != ":9090" || cfg.PprofAddr != "127.0.0.1:6060" || cfg.LearnOut != "/tmp/learned.yaml" || cfg.BaselinePath != "/etc/ringwatch/baseline.yaml" || !cfg.EnableContainment {
 		t.Fatalf("unexpected custom config: %+v", cfg)
 	}
 
