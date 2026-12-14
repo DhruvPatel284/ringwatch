@@ -53,9 +53,11 @@ func (r Rule) IsEnabled() bool {
 // MatchSpec defines matching criteria for exec, file, and net rules.
 type MatchSpec struct {
 	// Exec matchers
-	Binaries []string `yaml:"binaries"`
-	Comms    []string `yaml:"comms"`
-	Prefixes []string `yaml:"prefixes"`
+	Binaries       []string `yaml:"binaries"`
+	Comms          []string `yaml:"comms"`
+	Prefixes       []string `yaml:"prefixes"`
+	ParentComms    []string `yaml:"parent_comms"`
+	ParentBinaries []string `yaml:"parent_binaries"`
 
 	// File matchers
 	Paths        []string `yaml:"paths"`

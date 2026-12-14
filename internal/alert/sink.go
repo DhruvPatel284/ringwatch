@@ -12,11 +12,13 @@ import (
 
 // ProcessInfo captures the process attributes associated with an alert.
 type ProcessInfo struct {
-	PID      uint32 `json:"pid"`
-	PPID     uint32 `json:"ppid"`
-	UID      uint32 `json:"uid"`
-	Comm     string `json:"comm"`
-	Filename string `json:"filename"`
+	PID            uint32 `json:"pid"`
+	PPID           uint32 `json:"ppid"`
+	UID            uint32 `json:"uid"`
+	Comm           string `json:"comm"`
+	Filename       string `json:"filename"`
+	ParentComm     string `json:"parent_comm,omitempty"`
+	ParentFilename string `json:"parent_filename,omitempty"`
 }
 
 // ContainerMetadata holds non-sensitive container context attached to an alert.

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/DhruvPatel284/ringwatch/internal/container"
+	"github.com/DhruvPatel284/ringwatch/internal/lineage"
 )
 
 // Linux open(2)/openat(2) write/create/truncate/append flags.
@@ -26,19 +27,22 @@ type ExecInput struct {
 
 // EventInput is the unified domain event passed to Engine.Evaluate.
 type EventInput struct {
-	Timestamp time.Time
-	EventType string
-	CgroupID  uint64
-	PID       uint32
-	PPID      uint32
-	UID       uint32
-	Comm      string
-	Filename  string
-	Flags     uint32
-	DstIP     netip.Addr
-	DstPort   uint16
-	Protocol  string
-	Container *container.ContainerInfo
+	Timestamp      time.Time
+	EventType      string
+	CgroupID       uint64
+	PID            uint32
+	PPID           uint32
+	UID            uint32
+	Comm           string
+	Filename       string
+	ParentComm     string
+	ParentFilename string
+	Ancestors      []lineage.ProcessNode
+	Flags          uint32
+	DstIP          netip.Addr
+	DstPort        uint16
+	Protocol       string
+	Container      *container.ContainerInfo
 }
 
 type containerMatcher struct {
@@ -70,25 +74,32 @@ func (cm containerMatcher) matches(info *container.ContainerInfo) bool {
 }
 
 type compiledExecRule struct {
-	rule       Rule
-	binaries   map[string]struct{}
-	comms      map[string]struct{}
-	prefixes   []string
-	containers containerMatcher
+	rule           Rule
+	binaries       map[string]struct{}
+	comms          map[string]struct{}
+	prefixes       []string
+	parentComms    map[string]struct{}
+	parentBinaries map[string]struct{}
+	containers     containerMatcher
 }
 
 func compileExecRule(r Rule) compiledExecRule {
 	return compiledExecRule{
-		rule:       r,
-		binaries:   toStringSet(r.Match.Binaries),
-		comms:      toStringSet(r.Match.Comms),
-		prefixes:   trimNonEmpty(r.Match.Prefixes),
-		containers: newContainerMatcher(r.Match.Containers),
+		rule:           r,
+		binaries:       toStringSet(r.Match.Binaries),
+		comms:          toStringSet(r.Match.Comms),
+		prefixes:       trimNonEmpty(r.Match.Prefixes),
+		parentComms:    toStringSet(r.Match.ParentComms),
+		parentBinaries: toStringSet(r.Match.ParentBinaries),
+		containers:     newContainerMatcher(r.Match.Containers),
 	}
 }
 
 func (c *compiledExecRule) matches(in EventInput) bool {
 	if !c.containers.matches(in.Container) {
+		return false
+	}
+	if !c.matchesParent(in) {
 		return false
 	}
 	if _, ok := c.binaries[in.Filename]; ok {
@@ -107,6 +118,38 @@ func (c *compiledExecRule) matches(in EventInput) bool {
 	for _, prefix := range c.prefixes {
 		if strings.HasPrefix(in.Filename, prefix) {
 			return true
+		}
+	}
+	return false
+}
+
+func (c *compiledExecRule) matchesParent(in EventInput) bool {
+	if len(c.parentComms) == 0 && len(c.parentBinaries) == 0 {
+		return true
+	}
+	if c.nodeMatchesParent(in.ParentComm, in.ParentFilename) {
+		return true
+	}
+	for _, anc := range in.Ancestors {
+		if c.nodeMatchesParent(anc.Comm, anc.Filename) {
+			return true
+		}
+	}
+	return false
+}
+
+func (c *compiledExecRule) nodeMatchesParent(comm, filename string) bool {
+	if _, ok := c.parentBinaries[filename]; ok && filename != "" {
+		return true
+	}
+	if len(c.parentComms) > 0 {
+		if _, ok := c.parentComms[comm]; ok && comm != "" {
+			return true
+		}
+		if filename != "" {
+			if _, ok := c.parentComms[path.Base(filename)]; ok {
+				return true
+			}
 		}
 	}
 	return false

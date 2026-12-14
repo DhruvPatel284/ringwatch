@@ -122,11 +122,13 @@ func buildAlert(rule Rule, ts time.Time, in EventInput) alert.Alert {
 		Description: rule.Description,
 		EventType:   in.EventType,
 		Process: alert.ProcessInfo{
-			PID:      in.PID,
-			PPID:     in.PPID,
-			UID:      in.UID,
-			Comm:     in.Comm,
-			Filename: in.Filename,
+			PID:            in.PID,
+			PPID:           in.PPID,
+			UID:            in.UID,
+			Comm:           in.Comm,
+			Filename:       in.Filename,
+			ParentComm:     in.ParentComm,
+			ParentFilename: in.ParentFilename,
 		},
 		Container: cmeta,
 	}

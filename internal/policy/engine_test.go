@@ -10,6 +10,7 @@ import (
 
 	"github.com/DhruvPatel284/ringwatch/internal/alert"
 	"github.com/DhruvPatel284/ringwatch/internal/container"
+	"github.com/DhruvPatel284/ringwatch/internal/lineage"
 )
 
 const samplePolicyYAML = `
@@ -381,5 +382,75 @@ func TestPolicyValidationErrors(t *testing.T) {
 				t.Fatalf("ParsePolicy(%s) = nil, want validation error", tc.name)
 			}
 		})
+	}
+}
+
+func TestEvaluateLineageParentRule(t *testing.T) {
+	const lineageYAML = `
+version: "1"
+rules:
+  - id: exec-node-shell
+    name: Node Spawning Shell
+    type: exec
+    severity: critical
+    match:
+      binaries:
+        - /bin/sh
+        - /bin/bash
+      parent_comms:
+        - node
+        - python3
+`
+	pf, err := ParsePolicy([]byte(lineageYAML))
+	if err != nil {
+		t.Fatalf("ParsePolicy() error = %v", err)
+	}
+	eng, err := NewEngine(pf)
+	if err != nil {
+		t.Fatalf("NewEngine() error = %v", err)
+	}
+
+	// Non-matching parent -> no alert.
+	alerts := eng.Evaluate(EventInput{
+		EventType:  RuleTypeExec,
+		PID:        100,
+		PPID:       1,
+		Comm:       "sh",
+		Filename:   "/bin/sh",
+		ParentComm: "systemd",
+	})
+	if len(alerts) != 0 {
+		t.Fatalf("expected 0 alerts for non-matching parent, got %+v", alerts)
+	}
+
+	// Direct parent match (node -> /bin/sh) -> alert with ParentComm enriched.
+	alerts = eng.Evaluate(EventInput{
+		EventType:      RuleTypeExec,
+		PID:            101,
+		PPID:           42,
+		Comm:           "sh",
+		Filename:       "/bin/sh",
+		ParentComm:     "node",
+		ParentFilename: "/usr/local/bin/node",
+	})
+	if len(alerts) != 1 || alerts[0].RuleID != "exec-node-shell" || alerts[0].Process.ParentComm != "node" {
+		t.Fatalf("expected exec-node-shell alert, got %+v", alerts)
+	}
+
+	// Ancestor match (python3 -> make -> /bin/bash) -> alert.
+	alerts = eng.Evaluate(EventInput{
+		EventType:  RuleTypeExec,
+		PID:        102,
+		PPID:       55,
+		Comm:       "bash",
+		Filename:   "/bin/bash",
+		ParentComm: "make",
+		Ancestors: []lineage.ProcessNode{
+			{PID: 55, PPID: 40, Comm: "make", Filename: "/usr/bin/make"},
+			{PID: 40, PPID: 1, Comm: "python3", Filename: "/usr/bin/python3"},
+		},
+	})
+	if len(alerts) != 1 || alerts[0].RuleID != "exec-node-shell" {
+		t.Fatalf("expected ancestor match for python3 -> make -> /bin/bash, got %+v", alerts)
 	}
 }
