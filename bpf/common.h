@@ -49,4 +49,7 @@ struct event {
 	char filename[MAX_FILENAME_LEN];
 };
 
+/* Force clang to emit struct event into .BTF for bpf2go -type event. */
+const struct event *unused_event __attribute__((unused));
+
 #endif /* __RINGWATCH_COMMON_H */
