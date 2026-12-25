@@ -192,12 +192,12 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 }
 
 func buildPolicyInput(ev consumer.ExecEvent, resolver container.RuntimeResolver, tree *lineage.Tree) policy.EventInput {
-	eventType := policy.EventTypeExec
+	eventType := policy.RuleTypeExec
 	switch ev.EventType {
 	case consumer.EventTypeFile:
-		eventType = policy.EventTypeFile
+		eventType = policy.RuleTypeFile
 	case consumer.EventTypeNet:
-		eventType = policy.EventTypeNet
+		eventType = policy.RuleTypeNet
 	}
 
 	var cinfoPtr *container.ContainerInfo
