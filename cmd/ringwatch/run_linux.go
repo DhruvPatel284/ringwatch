@@ -22,11 +22,11 @@ import (
 )
 
 func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
-	engine, err := policy.LoadEngineFromFile(cfg.RulesPath)
+	engine, err := policy.LoadEngineFromSources(cfg.RulesPath, cfg.RulesDir)
 	if err != nil {
 		return fmt.Errorf("load policy rules: %w", err)
 	}
-	logger.Info("loaded policy rules", "path", cfg.RulesPath, "rules", engine.RuleCount())
+	logger.Info("loaded policy rules", "path", cfg.RulesPath, "dir", cfg.RulesDir, "rules", engine.RuleCount())
 
 	var learnBaseline *policy.Baseline
 	if cfg.LearnOut != "" {
@@ -116,14 +116,40 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		}
 	}()
 
-	stdoutSink := alert.NewJSONStdoutSink(os.Stdout)
+	sinks := []alert.AlertSink{alert.NewJSONStdoutSink(os.Stdout)}
+	if cfg.WebhookURL != "" {
+		whSink, whErr := alert.NewWebhookSink(alert.WebhookConfig{URL: cfg.WebhookURL})
+		if whErr != nil {
+			return fmt.Errorf("init webhook sink: %w", whErr)
+		}
+		sinks = append(sinks, whSink)
+		logger.Info("webhook alert sink enabled", "url", cfg.WebhookURL)
+	}
+	if cfg.AlertFile != "" {
+		fileSink, fsErr := alert.NewRotatingFileSink(alert.RotatingFileConfig{
+			Path:         cfg.AlertFile,
+			MaxSizeBytes: int64(cfg.AlertFileMaxMB) * 1024 * 1024,
+			MaxBackups:   cfg.AlertFileBackups,
+		})
+		if fsErr != nil {
+			return fmt.Errorf("init rotating file sink: %w", fsErr)
+		}
+		defer func() {
+			if closeErr := fileSink.Close(); closeErr != nil {
+				logger.Warn("close alert file sink", "err", closeErr)
+			}
+		}()
+		sinks = append(sinks, fileSink)
+		logger.Info("rotating alert file sink enabled", "path", cfg.AlertFile)
+	}
+
 	alertDisp := alert.NewDispatcher(alert.DispatcherConfig{
 		Hooks: alert.AlertMetricsHooks{
 			OnDispatched: func() { metrics.IncAlert("dispatched") },
 			OnSuppressed: func() { metrics.IncAlert("suppressed") },
 			OnSinkError:  func() { metrics.IncAlert("sink_error") },
 		},
-	}, stdoutSink)
+	}, sinks...)
 
 	containment := policy.NewContainmentExecutor(policy.ContainmentConfig{
 		Enabled: cfg.EnableContainment,

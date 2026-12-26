@@ -22,12 +22,25 @@ const (
 	defaultScopeName          = "default"
 )
 
+// DefaultNoiseFilePatterns lists common ephemeral/runtime file paths filtered
+// from baseline learning and drift alerts unless DisableDefaultNoiseFilter is true.
+var DefaultNoiseFilePatterns = []string{
+	"/proc/self/fd/*",
+	"/proc/*/fd/*",
+	"/dev/pts/ptmx",
+	"/dev/pts/*",
+	"*.so",
+	"*.so.*",
+}
+
 // BaselineConfig bounds memory usage and configures drift alert severity.
 type BaselineConfig struct {
-	MaxScopes          int
-	MaxEntriesPerScope int
-	DriftSeverity      string
-	FlagUnknownScope   bool
+	MaxScopes                 int
+	MaxEntriesPerScope        int
+	DriftSeverity             string
+	FlagUnknownScope          bool
+	IgnoreFilePatterns        []string
+	DisableDefaultNoiseFilter bool
 }
 
 type netEndpoint struct {
@@ -55,13 +68,15 @@ func (s *scopeBaseline) totalEntries() int {
 
 // Baseline is a thread-safe, bounded learner and drift detector for container behavior.
 type Baseline struct {
-	mu                 sync.RWMutex
-	scopes             map[string]*scopeBaseline
-	maxScopes          int
-	maxEntriesPerScope int
-	driftSeverity      string
-	flagUnknownScope   bool
-	dropped            atomic.Uint64
+	mu                        sync.RWMutex
+	scopes                    map[string]*scopeBaseline
+	maxScopes                 int
+	maxEntriesPerScope        int
+	driftSeverity             string
+	flagUnknownScope          bool
+	ignoreFilePatterns        []string
+	disableDefaultNoiseFilter bool
+	dropped                   atomic.Uint64
 }
 
 // NewBaseline creates an initialized Baseline tracker.
@@ -79,12 +94,24 @@ func NewBaseline(cfg BaselineConfig) *Baseline {
 		sev = SeverityMedium
 	}
 
+	var patterns []string
+	if !cfg.DisableDefaultNoiseFilter {
+		patterns = append(patterns, DefaultNoiseFilePatterns...)
+	}
+	for _, p := range cfg.IgnoreFilePatterns {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			patterns = append(patterns, trimmed)
+		}
+	}
+
 	return &Baseline{
-		scopes:             make(map[string]*scopeBaseline),
-		maxScopes:          maxScopes,
-		maxEntriesPerScope: maxEntries,
-		driftSeverity:      sev,
-		flagUnknownScope:   cfg.FlagUnknownScope,
+		scopes:                    make(map[string]*scopeBaseline),
+		maxScopes:                 maxScopes,
+		maxEntriesPerScope:        maxEntries,
+		driftSeverity:             sev,
+		flagUnknownScope:          cfg.FlagUnknownScope,
+		ignoreFilePatterns:        patterns,
+		disableDefaultNoiseFilter: cfg.DisableDefaultNoiseFilter,
 	}
 }
 
@@ -188,6 +215,9 @@ func (b *Baseline) Observe(in EventInput) bool {
 			return true
 		}
 		p := path.Clean(in.Filename)
+		if IsNoisyFilePath(p, b.ignoreFilePatterns) {
+			return true
+		}
 		if _, exists := sb.filePaths[p]; exists {
 			return true
 		}
@@ -243,8 +273,11 @@ func (b *Baseline) CheckDrift(in EventInput) *alert.Alert {
 		}
 	case RuleTypeFile:
 		if in.Filename != "" {
-			_, known := sb.filePaths[path.Clean(in.Filename)]
-			drifted = !known
+			p := path.Clean(in.Filename)
+			if !IsNoisyFilePath(p, b.ignoreFilePatterns) {
+				_, known := sb.filePaths[p]
+				drifted = !known
+			}
 		}
 	case RuleTypeNet:
 		if in.DstIP.IsValid() {
@@ -448,4 +481,112 @@ func sanitizeSlug(s string) string {
 		return defaultScopeName
 	}
 	return slug
+}
+
+// IsNoisyFilePath reports whether cleanPath matches any configured noise pattern
+// (matching both full path and base filename for patterns like "*.so*").
+func IsNoisyFilePath(cleanPath string, patterns []string) bool {
+	if cleanPath == "" || len(patterns) == 0 {
+		return false
+	}
+	base := path.Base(cleanPath)
+	for _, pat := range patterns {
+		if pat == "" {
+			continue
+		}
+		if pat == cleanPath || pat == base {
+			return true
+		}
+		if ok, err := path.Match(pat, cleanPath); err == nil && ok {
+			return true
+		}
+		if !strings.Contains(pat, "/") {
+			if ok, err := path.Match(pat, base); err == nil && ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ScopeDiff lists entries present in a candidate baseline that are absent in the base baseline.
+type ScopeDiff struct {
+	Scope        string   `json:"scope"`
+	AddedExec    []string `json:"added_exec,omitempty"`
+	AddedFiles   []string `json:"added_files,omitempty"`
+	AddedNetwork []string `json:"added_network,omitempty"`
+}
+
+// BaselineDiff aggregates per-scope differences between two baselines.
+type BaselineDiff struct {
+	Scopes []ScopeDiff `json:"scopes,omitempty"`
+}
+
+// IsEmpty reports whether no differences were found.
+func (d BaselineDiff) IsEmpty() bool {
+	return len(d.Scopes) == 0
+}
+
+// DiffBaselines compares candidate against base and returns newly observed entries per scope.
+func DiffBaselines(base, candidate *Baseline) BaselineDiff {
+	if candidate == nil {
+		return BaselineDiff{}
+	}
+	candidate.mu.RLock()
+	defer candidate.mu.RUnlock()
+
+	if base != nil {
+		base.mu.RLock()
+		defer base.mu.RUnlock()
+	}
+
+	var scopeNames []string
+	for name := range candidate.scopes {
+		scopeNames = append(scopeNames, name)
+	}
+	slices.Sort(scopeNames)
+
+	var diff BaselineDiff
+	for _, scope := range scopeNames {
+		candScope := candidate.scopes[scope]
+		var baseScope *scopeBaseline
+		if base != nil {
+			baseScope = base.scopes[scope]
+		}
+
+		var sd ScopeDiff
+		sd.Scope = scope
+
+		for bin := range candScope.execBinaries {
+			if baseScope == nil {
+				sd.AddedExec = append(sd.AddedExec, bin)
+			} else if _, ok := baseScope.execBinaries[bin]; !ok {
+				sd.AddedExec = append(sd.AddedExec, bin)
+			}
+		}
+		slices.Sort(sd.AddedExec)
+
+		for fp := range candScope.filePaths {
+			if baseScope == nil {
+				sd.AddedFiles = append(sd.AddedFiles, fp)
+			} else if _, ok := baseScope.filePaths[fp]; !ok {
+				sd.AddedFiles = append(sd.AddedFiles, fp)
+			}
+		}
+		slices.Sort(sd.AddedFiles)
+
+		for ep := range candScope.netEndpoints {
+			if baseScope == nil {
+				sd.AddedNetwork = append(sd.AddedNetwork, fmt.Sprintf("%s:%d", ep.ip.String(), ep.port))
+			} else if _, ok := baseScope.netEndpoints[ep]; !ok {
+				sd.AddedNetwork = append(sd.AddedNetwork, fmt.Sprintf("%s:%d", ep.ip.String(), ep.port))
+			}
+		}
+		slices.Sort(sd.AddedNetwork)
+
+		if len(sd.AddedExec) > 0 || len(sd.AddedFiles) > 0 || len(sd.AddedNetwork) > 0 {
+			diff.Scopes = append(diff.Scopes, sd)
+		}
+	}
+	return diff
 }

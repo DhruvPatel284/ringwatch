@@ -1,0 +1,43 @@
+{
+  "title": "ringwatch — eBPF Container Security",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Tracked Containers",
+      "targets": [{ "expr": "ringwatch_tracked_containers" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "eBPF Events Processed / sec",
+      "targets": [{ "expr": "sum by (event_type) (rate(ringwatch_events_processed_total[1m]))" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Dropped Events / sec",
+      "targets": [{ "expr": "sum by (reason) (rate(ringwatch_events_dropped_total[1m]))" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Policy Matches by Rule & Severity",
+      "targets": [{ "expr": "sum by (rule_id, severity) (rate(ringwatch_policy_matches_total[1m]))" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "Alerts by Dispatch Status",
+      "targets": [{ "expr": "sum by (status) (rate(ringwatch_alerts_total[1m]))" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "p99 Event Processing Latency (s)",
+      "targets": [{ "expr": "histogram_quantile(0.99, sum by (le) (rate(ringwatch_event_processing_duration_seconds_bucket[5m])))" }]
+    },
+    {
+      "type": "timeseries",
+      "title": "p99 Policy Evaluation Latency (s)",
+      "targets": [{ "expr": "histogram_quantile(0.99, sum by (le) (rate(ringwatch_policy_eval_duration_seconds_bucket[5m])))" }]
+    }
+  ]
+}
