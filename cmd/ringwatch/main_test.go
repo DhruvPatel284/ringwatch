@@ -49,3 +49,18 @@ func TestRunValidate(t *testing.T) {
 		t.Fatalf("expected validation error message, got %q", stderr.String())
 	}
 }
+
+func TestRunDoctor(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := runDoctor([]string{"--json"}, &stdout, &stderr)
+	if !strings.Contains(stdout.String(), "\"checks\"") {
+		t.Fatalf("expected JSON checks output (code=%d), got stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	_ = runDoctor(nil, &stdout, &stderr)
+	if !strings.Contains(stdout.String(), "ringwatch doctor") {
+		t.Fatalf("expected human-readable doctor output, got %q", stdout.String())
+	}
+}

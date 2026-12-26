@@ -1,0 +1,24 @@
+# Starter declarative configuration for ringwatch (/etc/ringwatch/config.yaml)
+runtime:
+  workers: 4
+  queue_size: 1024
+  log_level: info
+  pprof_addr: ""
+
+rules_path: /etc/ringwatch/rules/default.yaml
+metrics_addr: 127.0.0.1:9090
+
+# Optional baseline learn/drift paths
+baseline: ""
+learn_out: ""
+
+# Optional container scoping (glob patterns supported; exclude takes precedence)
+scope:
+  include_images: []
+  include_containers: []
+  exclude_containers: []
+
+# Containment is disabled by default; set dry_run: true to test without signalling
+containment:
+  enabled: false
+  dry_run: false
