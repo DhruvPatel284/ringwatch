@@ -93,6 +93,11 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("init docker watcher: %w", err)
 	}
+	watcher.SetScope(container.ScopeFilter{
+		IncludeImages:     cfg.Scope.IncludeImages,
+		IncludeContainers: cfg.Scope.IncludeContainers,
+		ExcludeContainers: cfg.Scope.ExcludeContainers,
+	})
 	defer func() {
 		if closeErr := watcher.Close(); closeErr != nil {
 			logger.Warn("close docker watcher", "err", closeErr)
@@ -122,6 +127,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 
 	containment := policy.NewContainmentExecutor(policy.ContainmentConfig{
 		Enabled: cfg.EnableContainment,
+		DryRun:  cfg.Containment.DryRun,
 		Killer:  policy.OSProcessKiller{},
 		Pauser:  watcher,
 	})
@@ -148,9 +154,12 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		for i := range alerts {
 			a := alerts[i]
 			metrics.IncPolicyMatch(a.RuleID, a.Severity)
-			if cfg.EnableContainment && a.Action != "" && a.Action != policy.ActionNone {
+			if (cfg.EnableContainment || cfg.Containment.DryRun) && a.Action != "" && a.Action != policy.ActionNone {
 				status := containment.Execute(evCtx, a)
 				a.Containment = &status
+				if status.Status == policy.ContainmentStatusDryRun {
+					logger.Info("containment dry-run", "rule_id", a.RuleID, "action", status.Action, "message", status.Message)
+				}
 			}
 			if emitErr := alertDisp.Emit(evCtx, a); emitErr != nil {
 				logger.Warn("emit alert failed", "rule_id", a.RuleID, "err", emitErr)

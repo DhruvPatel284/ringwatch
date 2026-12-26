@@ -1,0 +1,51 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestRunValidate(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	rulesPath := filepath.Join("..", "..", "rules", "default.yaml")
+
+	code := runValidate([]string{"--rules", rulesPath}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("runValidate(default.yaml) code = %d, stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "valid:") {
+		t.Fatalf("expected valid summary, got %q", stdout.String())
+	}
+
+	// Valid config YAML pointing to default rules.
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(cfgPath, []byte("rules_path: "+rulesPath+"\ncontainment:\n  enabled: true\n  dry_run: true\n"), 0o600); err != nil {
+		t.Fatalf("WriteFile error = %v", err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runValidate([]string{"--config", cfgPath}, &stdout, &stderr); code != 0 {
+		t.Fatalf("runValidate(--config) code = %d, stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "dry_run=true") {
+		t.Fatalf("expected dry_run=true in summary, got %q", stdout.String())
+	}
+
+	// Invalid rules file fails with non-zero exit code.
+	badRules := filepath.Join(dir, "bad-rules.yaml")
+	if err := os.WriteFile(badRules, []byte("version: \"1\"\nrules:\n  - id: bad\n    type: exec\n    severity: high\n    action: reboot\n    match:\n      binaries: [/bin/sh]\n"), 0o600); err != nil {
+		t.Fatalf("WriteFile error = %v", err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runValidate([]string{"--rules", badRules}, &stdout, &stderr); code == 0 {
+		t.Fatalf("runValidate(bad rules) = 0, want non-zero")
+	}
+	if !strings.Contains(stderr.String(), "validation failed") {
+		t.Fatalf("expected validation error message, got %q", stderr.String())
+	}
+}

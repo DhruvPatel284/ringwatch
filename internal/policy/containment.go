@@ -12,6 +12,7 @@ import (
 const (
 	ContainmentStatusNone            = "none"
 	ContainmentStatusApplied         = "applied"
+	ContainmentStatusDryRun          = "dry_run"
 	ContainmentStatusSkippedDisabled = "skipped_disabled"
 	ContainmentStatusFailed          = "failed"
 )
@@ -35,6 +36,7 @@ type ContainmentExecutor interface {
 // Enabled defaults to false (observe-and-alert only).
 type ContainmentConfig struct {
 	Enabled bool
+	DryRun  bool
 	Killer  ProcessKiller
 	Pauser  ContainerPauser
 }
@@ -43,6 +45,7 @@ type ContainmentConfig struct {
 type SafeContainmentExecutor struct {
 	mu      sync.RWMutex
 	enabled bool
+	dryRun  bool
 	killer  ProcessKiller
 	pauser  ContainerPauser
 }
@@ -51,6 +54,7 @@ type SafeContainmentExecutor struct {
 func NewContainmentExecutor(cfg ContainmentConfig) *SafeContainmentExecutor {
 	return &SafeContainmentExecutor{
 		enabled: cfg.Enabled,
+		dryRun:  cfg.DryRun,
 		killer:  cfg.Killer,
 		pauser:  cfg.Pauser,
 	}
@@ -69,11 +73,12 @@ func (e *SafeContainmentExecutor) Execute(ctx context.Context, a alert.Alert) al
 
 	e.mu.RLock()
 	enabled := e.enabled
+	dryRun := e.dryRun
 	killer := e.killer
 	pauser := e.pauser
 	e.mu.RUnlock()
 
-	if !enabled {
+	if !enabled && !dryRun {
 		return alert.ContainmentStatus{
 			Action:  action,
 			Status:  ContainmentStatusSkippedDisabled,
@@ -89,6 +94,13 @@ func (e *SafeContainmentExecutor) Execute(ctx context.Context, a alert.Alert) al
 				Action:  action,
 				Status:  ContainmentStatusFailed,
 				Message: fmt.Sprintf("refusing to signal protected or out-of-range PID %d", pid),
+			}
+		}
+		if dryRun {
+			return alert.ContainmentStatus{
+				Action:  action,
+				Status:  ContainmentStatusDryRun,
+				Message: fmt.Sprintf("dry-run: would kill PID %d", pid),
 			}
 		}
 		if killer == nil {
@@ -116,6 +128,13 @@ func (e *SafeContainmentExecutor) Execute(ctx context.Context, a alert.Alert) al
 				Action:  action,
 				Status:  ContainmentStatusFailed,
 				Message: "missing container ID for pause action",
+			}
+		}
+		if dryRun {
+			return alert.ContainmentStatus{
+				Action:  action,
+				Status:  ContainmentStatusDryRun,
+				Message: fmt.Sprintf("dry-run: would pause container %s", a.Container.ID),
 			}
 		}
 		if pauser == nil {
