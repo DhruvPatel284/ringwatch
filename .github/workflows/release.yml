@@ -1,0 +1,50 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release-linux-amd64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install eBPF build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm bpftool libbpf-dev
+
+      - name: Generate eBPF and package release
+        run: |
+          make generate
+          VERSION="${GITHUB_REF_NAME}" make package-linux
+          ./bin/ringwatch-linux-amd64 validate --rules ./rules/default.yaml
+
+      - name: Verify checksum
+        run: |
+          cd dist
+          sha256sum -c "ringwatch-${GITHUB_REF_NAME}-linux-amd64.tar.gz.sha256"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TARBALL="dist/ringwatch-${GITHUB_REF_NAME}-linux-amd64.tar.gz"
+          CHECKSUM="dist/ringwatch-${GITHUB_REF_NAME}-linux-amd64.tar.gz.sha256"
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "${TARBALL}" "${CHECKSUM}" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "${TARBALL}" "${CHECKSUM}" \
+              --title "${GITHUB_REF_NAME}" \
+              --generate-notes
+          fi
