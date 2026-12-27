@@ -189,3 +189,43 @@ rules:
 	}
 	wg.Wait()
 }
+
+func TestContainmentDryRun(t *testing.T) {
+	killer := &mockKiller{}
+	pauser := &mockPauser{}
+	exec := NewContainmentExecutor(ContainmentConfig{
+		Enabled: true,
+		DryRun:  true,
+		Killer:  killer,
+		Pauser:  pauser,
+	})
+
+	st := exec.Execute(context.Background(), alert.Alert{
+		Action:  ActionKillProcess,
+		Process: alert.ProcessInfo{PID: 4321},
+	})
+	if st.Status != ContainmentStatusDryRun {
+		t.Fatalf("dry-run kill status = %q, want %q", st.Status, ContainmentStatusDryRun)
+	}
+
+	st = exec.Execute(context.Background(), alert.Alert{
+		Action:    ActionPauseContainer,
+		Container: &alert.ContainerMetadata{ID: "cid-dry"},
+	})
+	if st.Status != ContainmentStatusDryRun {
+		t.Fatalf("dry-run pause status = %q, want %q", st.Status, ContainmentStatusDryRun)
+	}
+
+	// Precondition guards still fail in dry-run mode.
+	st = exec.Execute(context.Background(), alert.Alert{
+		Action:  ActionKillProcess,
+		Process: alert.ProcessInfo{PID: 1},
+	})
+	if st.Status != ContainmentStatusFailed {
+		t.Fatalf("dry-run protected PID status = %q, want %q", st.Status, ContainmentStatusFailed)
+	}
+
+	if killer.calls.Load() != 0 || pauser.calls.Load() != 0 {
+		t.Fatalf("expected 0 mutating containment calls in dry-run, got killer=%d pauser=%d", killer.calls.Load(), pauser.calls.Load())
+	}
+}

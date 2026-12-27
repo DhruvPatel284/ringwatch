@@ -30,7 +30,13 @@ type DockerWatcher struct {
 	cli    *client.Client
 	cache  *Cache
 	hooks  CgroupHooks
+	scope  ScopeFilter
 	logger *slog.Logger
+}
+
+// SetScope configures container include/exclude scoping for Sync and Watch.
+func (w *DockerWatcher) SetScope(scope ScopeFilter) {
+	w.scope = scope
 }
 
 // NewDockerWatcher constructs a DockerWatcher using Docker environment defaults
@@ -174,6 +180,18 @@ func (w *DockerWatcher) trackContainer(ctx context.Context, containerID string) 
 		return
 	}
 
+	var image string
+	var labels map[string]string
+	if inspect.Config != nil {
+		image = inspect.Config.Image
+		labels = inspect.Config.Labels
+	}
+	name := strings.TrimPrefix(inspect.Name, "/")
+	if !w.scope.Matches(name, image) {
+		w.logger.Debug("skipping out-of-scope container", "container_id", inspect.ID, "name", name, "image", image)
+		return
+	}
+
 	cgroupID, err := resolveCgroupIDByPID(inspect.State.Pid)
 	if err != nil {
 		w.logger.Warn("resolve container cgroup failed", "container_id", containerID, "pid", inspect.State.Pid, "err", err)
@@ -187,16 +205,9 @@ func (w *DockerWatcher) trackContainer(ctx context.Context, containerID string) 
 		}
 	}
 
-	var image string
-	var labels map[string]string
-	if inspect.Config != nil {
-		image = inspect.Config.Image
-		labels = inspect.Config.Labels
-	}
-
 	info := ContainerInfo{
 		ID:        inspect.ID,
-		Name:      strings.TrimPrefix(inspect.Name, "/"),
+		Name:      name,
 		Image:     image,
 		CgroupID:  cgroupID,
 		Labels:    labels,

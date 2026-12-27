@@ -10,7 +10,11 @@ Before proposing or editing code on ANY machine:
 3. Follow all standards in `.agents/rules/go-ebpf-standards.md` and `.agents/rules/git-handoff.md`.
 
 ## Core Engineering Guardrails
-- **Scope Discipline:** Implement only the active phase in `docs/roadmap.md`. Do not pull Phase 2/3 abstractions into Phase 1 prematurely.
+- **Phase Precedence:**
+  - **Track A (Phases 1–3) is frozen baseline:** Do NOT refactor `bpf/*.c`, `bpf/common.h`, `internal/consumer`, or `internal/ebpf` unless a Track B (Phase 4+) requirement explicitly forces a change.
+  - **Track B (Phases 4–6) is active priority:** Prioritize UX, CLI, config, validation, dry-run, packaging, `doctor`, `systemd`, layered rules, drift noise filtering, and sinks.
+  - **Handoff Hygiene:** End-of-session updates to `docs/handoff.md` must only track remaining steps in the active phase; keep historical Track A details in `docs/archive/phases-1-3.md`.
+- **Scope Discipline:** Implement only the active phase in `docs/roadmap.md`. Do not pull future-phase abstractions prematurely.
 - **Zero CGo Runtime:** Use `cilium/ebpf` and `bpf2go` (`CGO_ENABLED=0`). Never introduce `bcc` or CGo wrappers.
 - **Kernel Minimalism:** Filter non-container processes inside eBPF (`tracked_cgroups` map) before `bpf_ringbuf_reserve()`. Keep regexes, JSON, and network I/O strictly in Go user space.
 - **Clean Architecture:** Business logic in `internal/policy` and `internal/alert` must depend on interfaces (`RuntimeResolver`, `AlertSink`), never directly on Docker SDK or `cilium/ebpf` types.

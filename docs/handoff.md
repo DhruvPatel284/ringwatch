@@ -1,44 +1,41 @@
 # Session Handoff — ringwatch
 
-- **Current Phase:** Phase 3 Complete — All Roadmap Phases (1–3) Implemented
+- **Current Active Scope:** Track B — Phase 4 Complete; Next: Phase 5 (Packaging, `doctor` Preflight & `systemd` Deployment)
 - **Active Branch:** `main`
-- **Last Updated:** 2026-12-25
-- **Completed:**
-  - Created Phase 1 directory skeleton and empty starter files.
-  - Added `AGENTS.md`, `.agents/rules/*`, `docs/architecture.md`, `docs/roadmap.md`, and `docs/handoff.md`.
-  - **Step 1.1:** Populated `go.mod`, `.gitignore`, and `Makefile`.
-  - **Step 1.2:** Implemented `bpf/common.h` (`struct event`, 304 bytes, 8-byte aligned) and `bpf/exec_probe.c` (`sched_process_exec` + `tracked_cgroups` + `events` ringbuf).
-  - **Step 1.3:** Added `github.com/cilium/ebpf v0.22.0`; wired `internal/ebpf/gen.go`, `internal/ebpf/loader.go` (`//go:build linux`), and `internal/ebpf/loader_linux_test.go`.
-  - **Step 1.4:** Added `github.com/docker/docker v28.5.2+incompatible`; implemented `internal/container/resolver.go` (`ContainerInfo`, `RuntimeResolver`), `internal/container/cache.go` (`sync.RWMutex` `Cache` with `Upsert`, `RemoveByID`, `RemoveByCgroup`, `LookupByCgroup`, `TrackedCgroups`, `Len`), `internal/container/docker.go` (`DockerWatcher` with `Sync`, `Watch`, `CgroupHooks`), `internal/container/cgroup_linux.go` / `cgroup_other.go`, and `internal/container/cache_test.go`.
-  - **Step 1.5:** Implemented `internal/consumer/reader.go` (`ExecEvent`, `EventHandler`, `sync.Pool`, `DecodeRawEvent`, bounded `Dispatcher` worker pool, `StatsSnapshot`, `MetricsHooks`), `internal/consumer/reader_linux.go` (`//go:build linux` `ringbuf.NewReader` loop), and `internal/consumer/reader_test.go`.
-  - **Step 1.6:** Added `go.yaml.in/yaml/v3`; implemented `internal/alert/sink.go` (`Alert`, `ProcessInfo`, `ContainerMetadata`, `AlertSink`, `JSONStdoutSink`) + `sink_test.go`; implemented `internal/policy/schema.go` (`PolicyFile`, `Rule`, `MatchSpec`, `Validate`), `matcher.go` (`ExecInput`, pre-compiled `compiledExecRule`), `engine.go` (`Engine`, `NewEngine`, `EvaluateExec`) + `engine_test.go`.
-  - **Step 1.7:** Implemented `internal/config/config.go` (`ParseFlags`, `Validate`, `SlogLevel`) + `config_test.go`, `cmd/ringwatch/main.go` + `run_linux.go` (`//go:build linux`) + `run_other.go` (`//go:build !linux`), `rules/default.yaml`, `deploy/Dockerfile`, `deploy/docker-compose.yml`, and `.github/workflows/ci.yml`. Phase 1 MVP is complete.
-  - **Step 2.1:** Added `bpf/file_probe.c` (`SEC("tracepoint/syscalls/sys_enter_openat")`, `tracked_cgroups` filter, `bpf_probe_read_user_str` on `ctx->args[1]`, `flags` from `ctx->args[2]`), updated `bpf/common.h` (`struct event` expanded to 312 bytes with `EVENT_TYPE_FILE = 2`, `flags`, `_pad`), updated `internal/ebpf/gen.go` (`file` `bpf2go` target) and `internal/ebpf/loader.go` (`MapReplacements` sharing `tracked_cgroups`/`events` + attaching `tpOpenat`), and updated `internal/consumer/reader.go` (`RawEventSize = 312`, `Flags`, `EventTypeFile`).
-  - **Step 2.2:** Added `bpf/net_probe.c` (`SEC("tracepoint/syscalls/sys_enter_connect")`, `tracked_cgroups` filter, `AF_INET`/`AF_INET6` `sockaddr` parsing via `bpf_probe_read_user` + `bpf_ntohs`), updated `bpf/common.h` (`struct event` 328 bytes with `EVENT_TYPE_NET = 3`, `addr_family`, `dst_port`, `dst_ip[16]`), updated `internal/ebpf/gen.go` (`net` `bpf2go` target), `internal/ebpf/loader.go` (shared `tracked_cgroups`/`events` + `tpConnect`), and `internal/consumer/reader.go` (`RawEventSize = 328`, `AddrFamily`, `DstPort`, `DstIP`, `EventTypeNet`).
-  - **Step 2.3:** Extended `internal/policy` (`schema.go`, `matcher.go`, `engine.go`, `engine_test.go`) to support `exec`, `file` (exact `paths`, boundary-safe `path_prefixes`, load-validated `globs`, `write_only`), and `net` (pre-parsed `netip.Prefix` `cidrs`, `netip.Addr` `ips`, `ports`, `port_ranges`); added optional `File`/`Network` fields to `alert.Alert`; wired `exec`/`file`/`net` routing in `cmd/ringwatch/run_linux.go`.
-  - **Step 2.4:** Added `google.golang.org/grpc v1.86.0` & `google.golang.org/protobuf v1.36.12`; created `api/proto/v1/alert.proto` (`AlertService.StreamAlerts`), `internal/alert/dispatcher.go` (bounded per-`(container_id, rule_id)` token-bucket `Dispatcher` + `WebhookSink` with retries), `internal/alert/grpc_server.go` (`GRPCServer` streaming with `JSONCodec` & non-blocking subscriber fan-out), and `internal/alert/dispatcher_test.go`.
-  - **Step 2.5:** Added `github.com/prometheus/client_golang v1.25.0`; implemented `internal/telemetry/metrics.go` (isolated `prometheus.NewRegistry()` with low-cardinality counters, `tracked_containers` gauge, latency histograms, and `/metrics` HTTP server with `ctx` shutdown) + `metrics_test.go`; added `--metrics-addr` to `internal/config/config.go`, `AlertMetricsHooks` to `internal/alert/dispatcher.go`, and full telemetry wiring in `cmd/ringwatch/run_linux.go`. Phase 2 is complete.
-  - **Step 3.1:** Implemented `internal/lineage/tree.go` (`Tree` keyed by `(CgroupID, PID)`, `RecordExec`, `Parent`, `Ancestors` with cycle/self-parent/depth guards, `RemoveProcess`, `RemoveCgroup`, TTL + `MaxNodes` eviction) + `tree_test.go`; integrated `parent_comms` / `parent_binaries` matching in `internal/policy`, `ParentComm`/`ParentFilename` in `alert.ProcessInfo`, and lineage tracking + container cleanup in `cmd/ringwatch/run_linux.go`.
-  - **Step 3.2:** Implemented `internal/policy/baseline.go` (`Baseline` with `sync.RWMutex`, per-image scopes, bounded `MaxScopes`/`MaxEntriesPerScope`, `Observe`, `CheckDrift`, `ExportPolicy`/`ExportYAML`/`ExportToFile`, `LoadBaselineFromFile`) + `baseline_test.go`; added `--learn-out` and `--baseline` flags in `internal/config/config.go` and wired learn/drift mode in `cmd/ringwatch/run_linux.go`.
-  - **Step 3.3:** Added optional containment actions (`alert`, `kill`, `pause`, disabled by default): updated `internal/policy/schema.go` & `engine.go` (`Rule.Action`), `internal/alert/sink.go` (`Alert.Action`, `ContainmentStatus`), `internal/policy/containment.go` (`SafeContainmentExecutor` with global+per-rule opt-in and `PID <= 1` guards) + `kill_linux.go` (`//go:build linux` `syscall.Kill`) + `containment_test.go`, `internal/container/docker.go` (`PauseContainer`), `--enable-containment` in `internal/config/config.go`, and runtime wiring in `cmd/ringwatch/run_linux.go`.
-  - **Step 3.4:** Added Go microbenchmarks (`internal/consumer/reader_bench_test.go`, `internal/container/cache_bench_test.go`, `internal/lineage/tree_bench_test.go`, `internal/policy/engine_bench_test.go`), isolated `net/http/pprof` server (`internal/telemetry/pprof.go`, `--pprof-addr` flag in `config.go` + `run_linux.go`), `scripts/bench_syscalls.sh`, and `README.md` with reproducible benchmark & `pprof` documentation. All Phase 1–3 steps are complete.
-  - **Cross-Platform Fix:** Added `cmd/ringwatch/run_other.go` (`//go:build !linux`) and `cmd/ringwatch/run_linux.go` (`//go:build linux`) so `cmd/ringwatch` builds and passes `go vet ./...` and `go test -race ./...` on Windows and wires the full eBPF/Docker/consumer/lineage/policy/alert/telemetry pipeline on Linux.
-- **Key Decisions Recorded:**
-  - Project name: `ringwatch`
-  - Go module path: `github.com/DhruvPatel284/ringwatch` (`go 1.26.0`).
-  - Stack: Go (`cilium/ebpf v0.22.0`, `bpf2go`, `CGO_ENABLED=0`) + C (`libbpf` CO-RE) + `BPF_MAP_TYPE_RINGBUF` + Docker Engine SDK (`v28.5.2+incompatible`).
-  - `struct event` layout (328 bytes): `timestamp_ns` (`__u64`), `cgroup_id` (`__u64`), `pid` (`__u32`), `ppid` (`__u32`), `uid` (`__u32`), `event_type` (`__u32`), `flags` (`__u32`), `addr_family` (`__u16`), `dst_port` (`__u16`), `dst_ip[16]` (`__u8`), `comm[16]`, `filename[256]`.
-  - Linux cgroup ID resolution (`cgroup_linux.go`) reads `/proc/<pid>/cgroup` (supporting both cgroup v2 `0::<path>` and cgroup v1 fallback) and stats `/sys/fs/cgroup/...` to extract `syscall.Stat_t.Ino`, matching `bpf_get_current_cgroup_id()`.
-  - Consumer backpressure (`internal/consumer`): `Dispatcher` uses a `sync.Pool` of `*ExecEvent` and a bounded channel queue; when full, `SubmitRaw` drops immediately, returns the reset struct to the pool, and increments atomic `Dropped` + `MetricsHooks.OnDropped` instead of stalling the ringbuf reader.
-  - Policy & Alerting (`internal/policy`, `internal/alert`): Uses `go.yaml.in/yaml/v3`; rules compile once at load time into O(1) `binaries`/`comms` sets and `prefixes` slices with zero regex/YAML overhead on the hot path. `Alert.Container` omits labels/env vars to prevent secret leakage.
-- **Verification Status:**
-  - `gofmt -l .` clean (0 unformatted files).
-  - `go vet ./...` passed across the entire repository (exit code `0`).
-  - `go test -race ./...` passed across all packages (`internal/alert`, `internal/config`, `internal/consumer`, `internal/container`, `internal/lineage`, `internal/policy`, `internal/telemetry` all PASS).
-  - `go test "-run=^$" "-bench=." -benchmem -benchtime=200ms ./...` passed on `windows/amd64`.
-  - Linux eBPF generation (`make generate`), `TestLoaderLifecycle`, and live container `scripts/bench_syscalls.sh` + `pprof` capture remain to be executed on a Linux Docker host (kernel >= 5.8).
-- **Exact Next Step:**
-  - Run `make generate`, `make build`, and `./scripts/bench_syscalls.sh` on a Linux Docker host (kernel >= 5.8) to verify end-to-end eBPF probes and capture live `pprof` profiles.
-- **Open Blockers / Notes:**
-  - `GOOS=linux GOARCH=amd64 go vet ./...` reports only the expected `bpf2go`-generated symbols (`execObjects`, `fileObjects`, `netObjects`, etc.) in `internal/ebpf/loader.go` until `make generate` is run on Linux.
-  - Verify target Linux dev environment has kernel >= 5.8, `clang`, `llvm`, `bpftool`, and `/sys/kernel/btf/vmlinux` available for `make generate`.
+- **Last Updated:** 2026-12-26
+- **Implementation Plan:** [docs/plans/phase-4-ux.md](plans/phase-4-ux.md)
+- **Archived Track A History (Phases 1–3):** [docs/archive/phases-1-3.md](archive/phases-1-3.md)
+
+## Package Scope
+- **Frozen Packages (Track A Baseline — Do Not Refactor):**
+  - `bpf/*.c`, `bpf/common.h`
+  - `internal/consumer`
+  - `internal/ebpf`
+- **In-Scope Packages (Track B — Phase 4):**
+  - `internal/config`
+  - `internal/container`
+  - `internal/policy` (`containment.go`)
+  - `cmd/ringwatch` (`main.go`, `run_linux.go`, `run_other.go`)
+  - `deploy/` (as needed for config examples/docs)
+
+## Active Phase Status (Phase 4)
+- [x] **Step 4.1:** Declarative `--config` YAML loading + CLI flag precedence overrides (`internal/config/config.go`).
+- [x] **Step 4.2:** Container include/exclude scoping (`internal/container/scope.go`, `internal/container/docker.go`).
+- [x] **Step 4.3:** Offline `validate` subcommand (`cmd/ringwatch/main.go`).
+- [x] **Step 4.4:** `containment.dry_run` mode (`internal/policy/containment.go`, `cmd/ringwatch/run_linux.go`).
+
+## Key Decisions Recorded
+- **Module & Stack:** `github.com/DhruvPatel284/ringwatch` (`go 1.26.0`), `cilium/ebpf v0.22.0` (`bpf2go`, `CGO_ENABLED=0`), `libbpf` CO-RE, `BPF_MAP_TYPE_RINGBUF`, Docker Engine SDK (`v28.5.2+incompatible`).
+- **Event Struct Layout (`bpf/common.h`):** 328 bytes, 8-byte aligned (`timestamp_ns`, `cgroup_id`, `pid`, `ppid`, `uid`, `event_type`, `flags`, `addr_family`, `dst_port`, `dst_ip[16]`, `comm[16]`, `filename[256]`), with `unused_event` anchor so `clang` emits `struct event` into `.BTF` for `bpf2go -type event`.
+- **Consumer Backpressure (`internal/consumer`):** Bounded channel queue + `sync.Pool` of `*ExecEvent`; drops immediately on full queue with atomic `Dropped` + `MetricsHooks.OnDropped`.
+- **Policy & Alerting (`internal/policy`, `internal/alert`):** `go.yaml.in/yaml/v3`; rules pre-compile at load time. `Alert.Container` omits labels/env vars to prevent secret leakage.
+- **Safety Default:** Containment (`kill`/`pause`) is disabled by default (`--enable-containment=false`) and guards `PID <= 1`.
+
+## Verification Status
+- `go vet ./...` (`windows/amd64`): Passed (`exit 0`, confirmed 2026-12-25).
+- `go test -race ./...` (`windows/amd64`, with `GOTMPDIR` on `D:`): Passed across `internal/alert`, `internal/config`, `internal/consumer`, `internal/container`, `internal/lineage`, `internal/policy`, `internal/telemetry` (`exit 0`, confirmed 2026-12-25).
+- `GOOS=linux GOARCH=amd64 go vet ./...`: `cmd/ringwatch` passes with zero errors; `internal/ebpf/loader.go` reports only the expected `bpf2go`-generated symbols (`execObjects`, `fileObjects`, `netObjects`, etc.) until `make generate` runs on Linux.
+- Linux `make generate`, `TestLoaderLifecycle`, and live container `scripts/bench_syscalls.sh`: `UNVERIFIED` on this Windows host (requires Linux kernel >= 5.8 with `/sys/kernel/btf/vmlinux` and `libbpf-dev`).
+
+## Exact Next Step
+- Begin **Phase 5** (add `doctor` preflight subcommand, release packaging/install script, and `systemd` unit), and verify `make generate && make build` on the Linux Docker host.
