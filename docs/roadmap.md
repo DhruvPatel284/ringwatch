@@ -35,9 +35,9 @@
 - [x] **Step 4.4:** Add `containment.dry_run` mode in `internal/policy/containment.go` and `internal/config` to log/emit simulated containment outcomes without signalling processes or pausing containers.
 
 ### Phase 5: Packaging, Preflight Doctor & Systemd Deployment
-- [ ] **Step 5.1:** Add `doctor` subcommand in `cmd/ringwatch` for host preflight checks (Linux kernel version >= 5.8, `/sys/kernel/btf/vmlinux`, capabilities/root, Docker socket reachability).
-- [ ] **Step 5.2:** Add release packaging targets/scripts and host install script.
-- [ ] **Step 5.3:** Add `systemd` service unit and default `/etc/ringwatch/` config layout under `deploy/`.
+- [x] **Step 5.1:** Add `doctor` subcommand in `cmd/ringwatch` for host preflight checks (Linux kernel version >= 5.8, `/sys/kernel/btf/vmlinux`, capabilities/root, Docker socket reachability).
+- [x] **Step 5.2:** Add release packaging targets/scripts and host install script.
+- [x] **Step 5.3:** Add `systemd` service unit and default `/etc/ringwatch/` config layout under `deploy/`.
 
 ### Phase 6: Layered Rules, Drift Noise Filtering, Sinks & Observability Docs
 - [ ] **Step 6.1:** Support layered `rules.d/` directory loading with deterministic merge/override ordering.

@@ -12,13 +12,19 @@ import (
 	"syscall"
 
 	"github.com/DhruvPatel284/ringwatch/internal/config"
+	"github.com/DhruvPatel284/ringwatch/internal/doctor"
 	"github.com/DhruvPatel284/ringwatch/internal/policy"
 )
 
 func main() {
 	args := os.Args[1:]
-	if len(args) > 0 && args[0] == "validate" {
-		os.Exit(runValidate(args[1:], os.Stdout, os.Stderr))
+	if len(args) > 0 {
+		switch args[0] {
+		case "validate":
+			os.Exit(runValidate(args[1:], os.Stdout, os.Stderr))
+		case "doctor":
+			os.Exit(runDoctor(args[1:], os.Stdout, os.Stderr))
+		}
 	}
 
 	cfg, err := config.ParseFlags(args)
@@ -79,5 +85,35 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, ", baseline=%q (%d scopes)", cfg.BaselinePath, baselineScopes)
 	}
 	fmt.Fprintln(stdout)
+	return 0
+}
+
+func runDoctor(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("ringwatch doctor", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	jsonOut := fs.Bool("json", false, "output preflight checks as JSON")
+	dockerSock := fs.String("docker-sock", "/var/run/docker.sock", "Docker socket path to check")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+
+	rep := doctor.RunChecks(context.Background(), *dockerSock)
+	if *jsonOut {
+		raw, err := doctor.FormatJSON(rep)
+		if err != nil {
+			fmt.Fprintf(stderr, "doctor json marshal failed: %v\n", err)
+			return 1
+		}
+		fmt.Fprintln(stdout, string(raw))
+	} else {
+		fmt.Fprint(stdout, doctor.FormatText(rep))
+	}
+
+	if !rep.Healthy {
+		return 1
+	}
 	return 0
 }

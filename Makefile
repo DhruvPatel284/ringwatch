@@ -1,5 +1,7 @@
 BINARY      := ringwatch
 BIN_DIR     := bin
+DIST_DIR    := dist
+VERSION     ?= dev
 CMD         := ./cmd/ringwatch
 BPF_DIR     := bpf
 BPF_HEADERS := $(BPF_DIR)/headers
@@ -10,7 +12,7 @@ GO          ?= go
 BPFTOOL     ?= bpftool
 LDFLAGS     := -s -w
 
-.PHONY: all build build-linux generate vmlinux vet test test-race fmt tidy clean help
+.PHONY: all build build-linux package-linux generate vmlinux vet test test-race fmt tidy clean help
 
 all: vet test build
 
@@ -37,6 +39,19 @@ build-linux:
 	@mkdir -p $(BIN_DIR)
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags="$(LDFLAGS)" -o $(BIN_DIR)/$(BINARY)-linux-amd64 $(CMD)
 
+## package-linux: Build versioned Linux amd64 release tarball + SHA-256 checksum
+package-linux: build-linux
+	@mkdir -p $(DIST_DIR)/stage/deploy/systemd $(DIST_DIR)/stage/rules
+	@cp $(BIN_DIR)/$(BINARY)-linux-amd64 $(DIST_DIR)/stage/$(BINARY)
+	@chmod +x $(DIST_DIR)/stage/$(BINARY)
+	@cp rules/default.yaml $(DIST_DIR)/stage/rules/default.yaml
+	@cp deploy/config.example.yaml $(DIST_DIR)/stage/deploy/config.example.yaml
+	@cp deploy/install.sh $(DIST_DIR)/stage/deploy/install.sh
+	@cp deploy/systemd/ringwatch.service $(DIST_DIR)/stage/deploy/systemd/ringwatch.service
+	@tar -C $(DIST_DIR)/stage -czf $(DIST_DIR)/$(BINARY)-$(VERSION)-linux-amd64.tar.gz .
+	@cd $(DIST_DIR) && sha256sum $(BINARY)-$(VERSION)-linux-amd64.tar.gz > $(BINARY)-$(VERSION)-linux-amd64.tar.gz.sha256
+	@rm -rf $(DIST_DIR)/stage
+
 ## vet: Run go vet across all packages
 vet:
 	$(GO) vet ./...
@@ -59,7 +74,7 @@ tidy:
 
 ## clean: Remove build outputs and generated eBPF artifacts
 clean:
-	rm -rf $(BIN_DIR) $(VMLINUX_H) internal/ebpf/*_bpf*.go internal/ebpf/*_bpf*.o coverage.out
+	rm -rf $(BIN_DIR) $(DIST_DIR) $(VMLINUX_H) internal/ebpf/*_bpf*.go internal/ebpf/*_bpf*.o coverage.out
 
 ## help: Show available Makefile targets
 help:

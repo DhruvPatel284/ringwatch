@@ -1,9 +1,9 @@
 # Session Handoff — ringwatch
 
-- **Current Active Scope:** Track B — Phase 4 Complete; Next: Phase 5 (Packaging, `doctor` Preflight & `systemd` Deployment)
+- **Current Active Scope:** Track B — Phase 5 Complete; Next: Phase 6 (Layered `rules.d/`, Drift Noise Filtering, Sinks & Observability Docs)
 - **Active Branch:** `main`
 - **Last Updated:** 2026-12-26
-- **Implementation Plan:** [docs/plans/phase-4-ux.md](plans/phase-4-ux.md)
+- **Implementation Plans:** [docs/plans/phase-4-ux.md](plans/phase-4-ux.md), [docs/plans/phase-5-packaging.md](plans/phase-5-packaging.md)
 - **Archived Track A History (Phases 1–3):** [docs/archive/phases-1-3.md](archive/phases-1-3.md)
 
 ## Package Scope
@@ -18,11 +18,10 @@
   - `cmd/ringwatch` (`main.go`, `run_linux.go`, `run_other.go`)
   - `deploy/` (as needed for config examples/docs)
 
-## Active Phase Status (Phase 4)
-- [x] **Step 4.1:** Declarative `--config` YAML loading + CLI flag precedence overrides (`internal/config/config.go`).
-- [x] **Step 4.2:** Container include/exclude scoping (`internal/container/scope.go`, `internal/container/docker.go`).
-- [x] **Step 4.3:** Offline `validate` subcommand (`cmd/ringwatch/main.go`).
-- [x] **Step 4.4:** `containment.dry_run` mode (`internal/policy/containment.go`, `cmd/ringwatch/run_linux.go`).
+## Active Phase Status (Phase 5 Complete)
+- [x] **Step 5.1:** `ringwatch doctor` preflight subcommand (`internal/doctor/`, `cmd/ringwatch/main.go`).
+- [x] **Step 5.2:** `deploy/install.sh` + `Makefile` `package-linux` tarball/SHA-256 + CI `libbpf-dev` & `validate` step.
+- [x] **Step 5.3:** `deploy/systemd/ringwatch.service` + `deploy/config.example.yaml`.
 
 ## Key Decisions Recorded
 - **Module & Stack:** `github.com/DhruvPatel284/ringwatch` (`go 1.26.0`), `cilium/ebpf v0.22.0` (`bpf2go`, `CGO_ENABLED=0`), `libbpf` CO-RE, `BPF_MAP_TYPE_RINGBUF`, Docker Engine SDK (`v28.5.2+incompatible`).
@@ -38,4 +37,4 @@
 - Linux `make generate`, `TestLoaderLifecycle`, and live container `scripts/bench_syscalls.sh`: `UNVERIFIED` on this Windows host (requires Linux kernel >= 5.8 with `/sys/kernel/btf/vmlinux` and `libbpf-dev`).
 
 ## Exact Next Step
-- Begin **Phase 5** (add `doctor` preflight subcommand, release packaging/install script, and `systemd` unit), and verify `make generate && make build` on the Linux Docker host.
+- Begin **Phase 6** (layered `rules.d/` loading, baseline drift noise filtering, webhook/gRPC/rotating-file sinks, and observability docs), and verify `make generate && make package-linux` + `sudo ./deploy/install.sh` on the Linux Docker host.

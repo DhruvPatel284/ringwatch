@@ -37,7 +37,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang llvm bpftool
+          sudo apt-get install -y clang llvm bpftool libbpf-dev
           make generate
 
       - name: Go vet
@@ -48,3 +48,6 @@ jobs:
 
       - name: Build binary
         run: CGO_ENABLED=0 go build -trimpath ./cmd/ringwatch
+
+      - name: Validate default rules
+        run: go run ./cmd/ringwatch validate --rules ./rules/default.yaml
