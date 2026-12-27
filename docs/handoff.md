@@ -1,9 +1,9 @@
 # Session Handoff — ringwatch
 
-- **Current Active Scope:** Track B — Phase 5 Complete; Next: Phase 6 (Layered `rules.d/`, Drift Noise Filtering, Sinks & Observability Docs)
+- **Current Active Scope:** Track B Complete (Phases 4–6 Implemented)
 - **Active Branch:** `main`
 - **Last Updated:** 2026-12-26
-- **Implementation Plans:** [docs/plans/phase-4-ux.md](plans/phase-4-ux.md), [docs/plans/phase-5-packaging.md](plans/phase-5-packaging.md)
+- **Implementation Plans:** [docs/plans/phase-4-ux.md](plans/phase-4-ux.md), [docs/plans/phase-5-packaging.md](plans/phase-5-packaging.md), [docs/plans/phase-6-polish.md](plans/phase-6-polish.md)
 - **Archived Track A History (Phases 1–3):** [docs/archive/phases-1-3.md](archive/phases-1-3.md)
 
 ## Package Scope
@@ -18,10 +18,11 @@
   - `cmd/ringwatch` (`main.go`, `run_linux.go`, `run_other.go`)
   - `deploy/` (as needed for config examples/docs)
 
-## Active Phase Status (Phase 5 Complete)
-- [x] **Step 5.1:** `ringwatch doctor` preflight subcommand (`internal/doctor/`, `cmd/ringwatch/main.go`).
-- [x] **Step 5.2:** `deploy/install.sh` + `Makefile` `package-linux` tarball/SHA-256 + CI `libbpf-dev` & `validate` step.
-- [x] **Step 5.3:** `deploy/systemd/ringwatch.service` + `deploy/config.example.yaml`.
+## Active Phase Status (Phase 6 Complete)
+- [x] **Step 6.1:** Layered `rules.d/` loading (`internal/policy/layered.go`, `cmd/ringwatch/main.go`, `run_linux.go`).
+- [x] **Step 6.2:** Baseline drift noise filtering + `baseline export`/`diff` (`internal/policy/baseline.go`, `cmd/ringwatch/main.go`).
+- [x] **Step 6.3:** `RotatingFileSink`, `--webhook-url`/`--alert-file` wiring, and `ringwatch tail` (`internal/alert/file_sink.go`, `tail.go`).
+- [x] **Step 6.4:** Prometheus/Grafana assets (`deploy/observability/`) and `README.md` Quickstart + Known Environment Caveats.
 
 ## Key Decisions Recorded
 - **Module & Stack:** `github.com/DhruvPatel284/ringwatch` (`go 1.26.0`), `cilium/ebpf v0.22.0` (`bpf2go`, `CGO_ENABLED=0`), `libbpf` CO-RE, `BPF_MAP_TYPE_RINGBUF`, Docker Engine SDK (`v28.5.2+incompatible`).
@@ -37,4 +38,4 @@
 - Linux `make generate`, `TestLoaderLifecycle`, and live container `scripts/bench_syscalls.sh`: `UNVERIFIED` on this Windows host (requires Linux kernel >= 5.8 with `/sys/kernel/btf/vmlinux` and `libbpf-dev`).
 
 ## Exact Next Step
-- Begin **Phase 6** (layered `rules.d/` loading, baseline drift noise filtering, webhook/gRPC/rotating-file sinks, and observability docs), and verify `make generate && make package-linux` + `sudo ./deploy/install.sh` on the Linux Docker host.
+- On a Linux Docker host (kernel `>= 5.8` with `/sys/kernel/btf/vmlinux` and `libbpf-dev`), run `make generate && make build`, `sudo ./bin/ringwatch doctor`, and end-to-end live probe/sink verification (`UNVERIFIED` on Windows).

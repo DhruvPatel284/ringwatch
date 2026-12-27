@@ -64,3 +64,35 @@ func TestRunDoctor(t *testing.T) {
 		t.Fatalf("expected human-readable doctor output, got %q", stdout.String())
 	}
 }
+
+func TestRunTailAndBaseline(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	in := `{"rule_id":"exec-shell","severity":"high","process":{"pid":12,"comm":"sh"},"container":{"id":"c1","name":"web-1"}}` + "\n"
+	code := runTail([]string{"--severity", "high", "--container", "web"}, strings.NewReader(in), &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "exec-shell") {
+		t.Fatalf("runTail code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+
+	dir := t.TempDir()
+	basePath := filepath.Join(dir, "base.yaml")
+	const baseYAML = `version: "1"
+rules:
+  - id: baseline-nginx-exec
+    name: Nginx Exec
+    type: exec
+    severity: medium
+    match:
+      binaries: [/usr/sbin/nginx]
+`
+	if err := os.WriteFile(basePath, []byte(baseYAML), 0o600); err != nil {
+		t.Fatalf("WriteFile error = %v", err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := runBaseline([]string{"export", "--baseline", basePath}, &stdout, &stderr); code != 0 {
+		t.Fatalf("runBaseline(export) code=%d stderr=%s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "/usr/sbin/nginx") {
+		t.Fatalf("expected exported binary in stdout, got %q", stdout.String())
+	}
+}

@@ -40,7 +40,7 @@
 - [x] **Step 5.3:** Add `systemd` service unit and default `/etc/ringwatch/` config layout under `deploy/`.
 
 ### Phase 6: Layered Rules, Drift Noise Filtering, Sinks & Observability Docs
-- [ ] **Step 6.1:** Support layered `rules.d/` directory loading with deterministic merge/override ordering.
-- [ ] **Step 6.2:** Add baseline drift noise filtering (allow/ignore patterns for ephemeral paths/ports) in `internal/policy/baseline.go`.
-- [ ] **Step 6.3:** Wire webhook (`WebhookSink`), gRPC (`GRPCServer`), and rotating-file alert sinks via config/CLI flags.
-- [ ] **Step 6.4:** Add observability documentation (Prometheus metrics, Grafana/alerting examples, and `pprof` runbook).
+- [x] **Step 6.1:** Support layered `rules.d/` directory loading with deterministic merge/override ordering.
+- [x] **Step 6.2:** Add baseline drift noise filtering (allow/ignore patterns for ephemeral paths/ports) in `internal/policy/baseline.go`.
+- [x] **Step 6.3:** Wire webhook (`WebhookSink`), gRPC (`GRPCServer`), and rotating-file alert sinks via config/CLI flags.
+- [x] **Step 6.4:** Add observability documentation (Prometheus metrics, Grafana/alerting examples, and `pprof` runbook).

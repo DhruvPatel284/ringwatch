@@ -42,14 +42,18 @@ type RuntimeYAMLConfig struct {
 }
 
 type fileConfig struct {
-	Runtime     *RuntimeYAMLConfig `yaml:"runtime"`
-	RulesPath   *string            `yaml:"rules_path"`
-	RulesDir    *string            `yaml:"rules_dir"`
-	MetricsAddr *string            `yaml:"metrics_addr"`
-	Baseline    *string            `yaml:"baseline"`
-	LearnOut    *string            `yaml:"learn_out"`
-	Scope       *ScopeConfig       `yaml:"scope"`
-	Containment *ContainmentConfig `yaml:"containment"`
+	Runtime          *RuntimeYAMLConfig `yaml:"runtime"`
+	RulesPath        *string            `yaml:"rules_path"`
+	RulesDir         *string            `yaml:"rules_dir"`
+	MetricsAddr      *string            `yaml:"metrics_addr"`
+	Baseline         *string            `yaml:"baseline"`
+	LearnOut         *string            `yaml:"learn_out"`
+	WebhookURL       *string            `yaml:"webhook_url"`
+	AlertFile        *string            `yaml:"alert_file"`
+	AlertFileMaxMB   *int               `yaml:"alert_file_max_mb"`
+	AlertFileBackups *int               `yaml:"alert_file_backups"`
+	Scope            *ScopeConfig       `yaml:"scope"`
+	Containment      *ContainmentConfig `yaml:"containment"`
 }
 
 // Config holds runtime configuration for the ringwatch CLI.
@@ -64,6 +68,10 @@ type Config struct {
 	PprofAddr         string
 	LearnOut          string
 	BaselinePath      string
+	WebhookURL        string
+	AlertFile         string
+	AlertFileMaxMB    int
+	AlertFileBackups  int
 	EnableContainment bool
 	Scope             ScopeConfig
 	Containment       ContainmentConfig
@@ -131,6 +139,18 @@ func ApplyYAML(data []byte, cfg *Config) error {
 	if fc.LearnOut != nil {
 		cfg.LearnOut = *fc.LearnOut
 	}
+	if fc.WebhookURL != nil {
+		cfg.WebhookURL = *fc.WebhookURL
+	}
+	if fc.AlertFile != nil {
+		cfg.AlertFile = *fc.AlertFile
+	}
+	if fc.AlertFileMaxMB != nil {
+		cfg.AlertFileMaxMB = *fc.AlertFileMaxMB
+	}
+	if fc.AlertFileBackups != nil {
+		cfg.AlertFileBackups = *fc.AlertFileBackups
+	}
 	if fc.Scope != nil {
 		cfg.Scope = ScopeConfig{
 			IncludeImages:     trimStringSlice(fc.Scope.IncludeImages),
@@ -170,6 +190,10 @@ func ParseFlags(args []string) (Config, error) {
 	fs.StringVar(&flagCfg.PprofAddr, "pprof-addr", flagCfg.PprofAddr, "optional localhost HTTP listen address for /debug/pprof (e.g. 127.0.0.1:6060)")
 	fs.StringVar(&flagCfg.LearnOut, "learn-out", flagCfg.LearnOut, "optional path to export learned baseline YAML on exit")
 	fs.StringVar(&flagCfg.BaselinePath, "baseline", flagCfg.BaselinePath, "optional baseline YAML path for drift detection")
+	fs.StringVar(&flagCfg.WebhookURL, "webhook-url", flagCfg.WebhookURL, "optional HTTP webhook URL for alert delivery")
+	fs.StringVar(&flagCfg.AlertFile, "alert-file", flagCfg.AlertFile, "optional path for rotating JSONL alert log file")
+	fs.IntVar(&flagCfg.AlertFileMaxMB, "alert-file-max-mb", flagCfg.AlertFileMaxMB, "max alert log file size in MiB before rotation")
+	fs.IntVar(&flagCfg.AlertFileBackups, "alert-file-backups", flagCfg.AlertFileBackups, "number of rotated alert log backups to keep")
 	fs.BoolVar(&flagCfg.EnableContainment, "enable-containment", false, "enable explicit rule containment actions (kill/pause); disabled by default")
 	fs.BoolVar(&dryRun, "containment-dry-run", false, "log intended containment actions without mutating processes or containers")
 	fs.StringVar(&includeImages, "include-images", "", "comma-separated container image patterns to include")
@@ -208,6 +232,14 @@ func ParseFlags(args []string) (Config, error) {
 			cfg.LearnOut = flagCfg.LearnOut
 		case "baseline":
 			cfg.BaselinePath = flagCfg.BaselinePath
+		case "webhook-url":
+			cfg.WebhookURL = flagCfg.WebhookURL
+		case "alert-file":
+			cfg.AlertFile = flagCfg.AlertFile
+		case "alert-file-max-mb":
+			cfg.AlertFileMaxMB = flagCfg.AlertFileMaxMB
+		case "alert-file-backups":
+			cfg.AlertFileBackups = flagCfg.AlertFileBackups
 		case "enable-containment":
 			cfg.EnableContainment = flagCfg.EnableContainment
 			cfg.Containment.Enabled = flagCfg.EnableContainment
@@ -238,6 +270,8 @@ func (c *Config) Validate() error {
 	c.PprofAddr = strings.TrimSpace(c.PprofAddr)
 	c.LearnOut = strings.TrimSpace(c.LearnOut)
 	c.BaselinePath = strings.TrimSpace(c.BaselinePath)
+	c.WebhookURL = strings.TrimSpace(c.WebhookURL)
+	c.AlertFile = strings.TrimSpace(c.AlertFile)
 	c.Scope.IncludeImages = trimStringSlice(c.Scope.IncludeImages)
 	c.Scope.IncludeContainers = trimStringSlice(c.Scope.IncludeContainers)
 	c.Scope.ExcludeContainers = trimStringSlice(c.Scope.ExcludeContainers)
