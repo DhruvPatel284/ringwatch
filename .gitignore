@@ -1,8 +1,8 @@
 # Binaries & build artifacts
 bin/
 dist/
-ringwatch
-ringwatch.exe
+/ringwatch
+/ringwatch.exe
 *.exe
 *.out
 *.test

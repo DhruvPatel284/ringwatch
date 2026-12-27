@@ -2,7 +2,7 @@
 
 - **Current Phase:** Phase 3 Complete — All Roadmap Phases (1–3) Implemented
 - **Active Branch:** `main`
-- **Last Updated:** 2026-12-14
+- **Last Updated:** 2026-12-25
 - **Completed:**
   - Created Phase 1 directory skeleton and empty starter files.
   - Added `AGENTS.md`, `.agents/rules/*`, `docs/architecture.md`, `docs/roadmap.md`, and `docs/handoff.md`.
@@ -22,6 +22,7 @@
   - **Step 3.2:** Implemented `internal/policy/baseline.go` (`Baseline` with `sync.RWMutex`, per-image scopes, bounded `MaxScopes`/`MaxEntriesPerScope`, `Observe`, `CheckDrift`, `ExportPolicy`/`ExportYAML`/`ExportToFile`, `LoadBaselineFromFile`) + `baseline_test.go`; added `--learn-out` and `--baseline` flags in `internal/config/config.go` and wired learn/drift mode in `cmd/ringwatch/run_linux.go`.
   - **Step 3.3:** Added optional containment actions (`alert`, `kill`, `pause`, disabled by default): updated `internal/policy/schema.go` & `engine.go` (`Rule.Action`), `internal/alert/sink.go` (`Alert.Action`, `ContainmentStatus`), `internal/policy/containment.go` (`SafeContainmentExecutor` with global+per-rule opt-in and `PID <= 1` guards) + `kill_linux.go` (`//go:build linux` `syscall.Kill`) + `containment_test.go`, `internal/container/docker.go` (`PauseContainer`), `--enable-containment` in `internal/config/config.go`, and runtime wiring in `cmd/ringwatch/run_linux.go`.
   - **Step 3.4:** Added Go microbenchmarks (`internal/consumer/reader_bench_test.go`, `internal/container/cache_bench_test.go`, `internal/lineage/tree_bench_test.go`, `internal/policy/engine_bench_test.go`), isolated `net/http/pprof` server (`internal/telemetry/pprof.go`, `--pprof-addr` flag in `config.go` + `run_linux.go`), `scripts/bench_syscalls.sh`, and `README.md` with reproducible benchmark & `pprof` documentation. All Phase 1–3 steps are complete.
+  - **Cross-Platform Fix:** Added `cmd/ringwatch/run_other.go` (`//go:build !linux`) and `cmd/ringwatch/run_linux.go` (`//go:build linux`) so `cmd/ringwatch` builds and passes `go vet ./...` and `go test -race ./...` on Windows and wires the full eBPF/Docker/consumer/lineage/policy/alert/telemetry pipeline on Linux.
 - **Key Decisions Recorded:**
   - Project name: `ringwatch`
   - Go module path: `github.com/DhruvPatel284/ringwatch` (`go 1.26.0`).
@@ -39,4 +40,5 @@
 - **Exact Next Step:**
   - Run `make generate`, `make build`, and `./scripts/bench_syscalls.sh` on a Linux Docker host (kernel >= 5.8) to verify end-to-end eBPF probes and capture live `pprof` profiles.
 - **Open Blockers / Notes:**
+  - `GOOS=linux GOARCH=amd64 go vet ./...` reports only the expected `bpf2go`-generated symbols (`execObjects`, `fileObjects`, `netObjects`, etc.) in `internal/ebpf/loader.go` until `make generate` is run on Linux.
   - Verify target Linux dev environment has kernel >= 5.8, `clang`, `llvm`, `bpftool`, and `/sys/kernel/btf/vmlinux` available for `make generate`.
