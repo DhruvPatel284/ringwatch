@@ -47,7 +47,8 @@ jobs:
         run: go test -race ./...
 
       - name: Build binary
-        run: CGO_ENABLED=0 go build -trimpath ./cmd/ringwatch
-
+        env:
+          CGO_ENABLED: "0"
+        run: go build -trimpath ./cmd/ringwatch
       - name: Validate default rules
         run: go run ./cmd/ringwatch validate --rules ./rules/default.yaml
