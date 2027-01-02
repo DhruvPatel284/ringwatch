@@ -35,7 +35,7 @@
 - `go vet ./...` (`windows/amd64`): Passed (`exit 0`).
 - `go test -race ./...` (`windows/amd64`, with `GOTMPDIR` on `D:`): Passed across all non-Linux packages (`cmd/ringwatch`, `internal/alert`, `internal/config`, `internal/consumer`, `internal/container`, `internal/doctor`, `internal/lineage`, `internal/policy`, `internal/telemetry`).
 - `GOOS=linux GOARCH=amd64 go vet ./...`: `cmd/ringwatch` and all Track B packages report zero errors; `internal/ebpf/loader.go` reports only the expected `bpf2go`-generated symbols (`execObjects`, `fileObjects`, `netObjects`, etc.) until `make generate` runs on Linux.
-- **Linux Host Verification:** `v0.2.1` was previously checked on Ubuntu `7.0.0-56-generic` (`cgroup v2`, BTF ready, `ringwatch doctor`, live `ringwatch_alerts_total{status="dispatched"}`). The new `bpf/file_probe.c` (`open`/`openat2`) and `ringbuf_drops` changes require re-running `make generate && go vet ./... && go test -race ./...` on Linux before tagging the next release (`UNVERIFIED` on this Windows host).
+- **Linux Host Verification (2027-01-02):** `v0.2.2` release binary on Ubuntu `7.0.0-56-generic` passed the live VM tests listed in `README.md`, after adding `CAP_SYS_PTRACE` to the systemd unit. `openat2`, kernel ring buffer drops and the Docker image build are not verified.
 
 ## Exact Next Step
-- On a Linux Docker host (kernel `>= 5.8` with `/sys/kernel/btf/vmlinux` and `libbpf-dev`), run `make generate && make build`, `sudo ./bin/ringwatch doctor`, and end-to-end live probe/sink verification (`UNVERIFIED` on Windows).
+- Release `v0.2.3` (systemd capability fix, executable `install.sh`), then record the demo video.

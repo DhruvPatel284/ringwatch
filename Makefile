@@ -47,6 +47,7 @@ package-linux: build-linux
 	@cp rules/default.yaml $(DIST_DIR)/stage/rules/default.yaml
 	@cp deploy/config.example.yaml $(DIST_DIR)/stage/deploy/config.example.yaml
 	@cp deploy/install.sh $(DIST_DIR)/stage/deploy/install.sh
+	@chmod +x $(DIST_DIR)/stage/deploy/install.sh
 	@cp deploy/systemd/ringwatch.service $(DIST_DIR)/stage/deploy/systemd/ringwatch.service
 	@tar -C $(DIST_DIR)/stage -czf $(DIST_DIR)/$(BINARY)-$(VERSION)-linux-amd64.tar.gz .
 	@cd $(DIST_DIR) && sha256sum $(BINARY)-$(VERSION)-linux-amd64.tar.gz > $(BINARY)-$(VERSION)-linux-amd64.tar.gz.sha256

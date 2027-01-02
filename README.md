@@ -2,7 +2,7 @@
 
 **Single-binary eBPF container runtime security & syscall monitor for Linux Docker hosts**
 
-[![Release](https://img.shields.io/badge/release-v0.2.2--dev-blue.svg)](https://github.com/DhruvPatel284/ringwatch/releases)
+[![Release](https://img.shields.io/badge/release-v0.2.3-blue.svg)](https://github.com/DhruvPatel284/ringwatch/releases)
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8.svg)](https://go.dev/)
 [![eBPF](https://img.shields.io/badge/eBPF-CO--RE%20BTF-orange.svg)](https://ebpf.io/)
 [![CGO](https://img.shields.io/badge/CGO__ENABLED-0-brightgreen.svg)](https://github.com/DhruvPatel284/ringwatch)
@@ -71,7 +71,7 @@ docker exec ringwatch-demo /bin/sh -c "id"
 docker exec ringwatch-demo sh -c "apk add --no-cache curl && curl -sI https://example.com"
 
 # 5. Follow filtered alerts (handles log rotation)
-./bin/ringwatch tail --file /var/log/ringwatch/alerts.jsonl --follow --severity medium
+sudo ./bin/ringwatch tail --file /var/log/ringwatch/alerts.jsonl --follow --severity medium
 ```
 
 ---
@@ -125,16 +125,17 @@ All four rules in `rules/default.yaml` are `exec` rules:
 - **`systemd` Hardening ([deploy/systemd/ringwatch.service](deploy/systemd/ringwatch.service)):**
   - `ExecStartPre=/usr/local/bin/ringwatch validate --config /etc/ringwatch/config.yaml` prevents invalid configs from starting.
   - `NoNewPrivileges=true`, `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, `LogsDirectory=ringwatch` (creates `/var/log/ringwatch`), and `ReadWritePaths=/etc/ringwatch`.
-  - Grants `CAP_BPF CAP_PERFMON CAP_SYS_RESOURCE CAP_SYS_ADMIN CAP_DAC_READ_SEARCH CAP_KILL` for eBPF loading, `/proc/<pid>/cgroup` reads, and optional `kill` containment.
+  - Grants `CAP_BPF CAP_PERFMON CAP_SYS_RESOURCE CAP_SYS_ADMIN CAP_DAC_READ_SEARCH CAP_KILL CAP_SYS_PTRACE` for eBPF loading, `/proc/<pid>/cgroup` and `/proc/<pid>/cwd` reads, and optional `kill` containment.
 - **Safe Containment (`dry_run` vs. Live):** Containment is disabled by default (`enabled: false`), guards `PID <= 1`, and supports `containment.dry_run: true` (`--containment-dry-run`) to emit `status: "dry_run"` alerts without signalling processes or pausing containers. Note: containment runs before alert rate-limiting so suppressed alerts can still trigger containment, and every containment result is logged explicitly.
 
 ---
 
 ## Verified QA & Known Limitations
 
-- **Verified Baseline (`v0.2.1`):** Checked on Ubuntu Linux kernel `7.0.0-56-generic` (`cgroup v2` unified hierarchy, `/sys/kernel/btf/vmlinux` CO-RE ready, `ringwatch doctor` passing, and `ringwatch_alerts_total{status="dispatched"}` incremented on live container events).
-- **Pending Linux Verification (Current `main`):** The newly added `open`/`openat2` tracepoints, `ringbuf_drops` per-CPU map, `/proc/<pid>/cwd` path resolution, Docker subscribe-then-sync, and `tail --follow` require `make generate && go vet ./... && go test -race ./...` on Linux before tagging the next release.
+- **Verified on a live host:** Ubuntu kernel `7.0.0-56-generic` (`cgroup v2`, BTF), using the `v0.2.2` release binary with the `CAP_SYS_PTRACE` unit change from `v0.2.3`: `doctor`, `exec`/`file`/`net` detection, relative paths, `dry_run`, live `kill` and `pause`, resync after a Docker restart, webhook delivery and failure, baseline drift, a short load test, and start after reboot.
+- **Not yet verified:** the `openat2` tracepoint, kernel ring buffer drops under overload, and the Docker image build.
 - **Known Limitations:**
+  - **`openat` with a directory handle:** a relative path is resolved against the working directory, not the directory handle, so the reported path can be wrong.
   - **Container startup race:** Tracking begins only after Docker's `start` event, so the very first process spawned at container startup can be missed; ultra-short-lived containers can also exit before `/proc/<pid>/cgroup` inspection completes.
   - **Relative path resolution race:** Relative paths (e.g. `cd /tmp && ./evil`) are resolved via `/proc/<pid>/cwd` in user space, which can fail if the process exits before lookup.
   - **Best-effort process lineage:** Process exits are not tracked, and concurrent consumer workers can process a child event before its parent `exec`.
