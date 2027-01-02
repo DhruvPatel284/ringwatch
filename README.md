@@ -49,29 +49,56 @@ Alert Dispatcher & Telemetry (internal/alert, internal/telemetry)
 
 ---
 
-## Quickstart & Demo
+## Quickstart (Release `v0.2.3`)
 
-On a Linux Docker host (kernel `>= 5.8` with `/sys/kernel/btf/vmlinux` enabled):
+On a Linux Docker host (`amd64`, kernel `>= 5.8` with `/sys/kernel/btf/vmlinux` enabled):
 
 ```bash
-# 1. Build from source (or download release tarball & run: sudo ./deploy/install.sh --bin ./ringwatch)
+# 1. Download and verify the release
+mkdir -p ringwatch-v0.2.3 && cd ringwatch-v0.2.3
+BASE=https://github.com/DhruvPatel284/ringwatch/releases/download/v0.2.3
+curl -fsSLO $BASE/ringwatch-v0.2.3-linux-amd64.tar.gz
+curl -fsSLO $BASE/ringwatch-v0.2.3-linux-amd64.tar.gz.sha256
+sha256sum -c ringwatch-v0.2.3-linux-amd64.tar.gz.sha256
+tar -xzf ringwatch-v0.2.3-linux-amd64.tar.gz
+
+# 2. Install the binary, config, default rules and systemd unit
+sudo ./deploy/install.sh --bin ./ringwatch
+
+# 3. Enable the alert file, check the host, and start the service
+sudo sed -i 's|^alert_file: ""|alert_file: /var/log/ringwatch/alerts.jsonl|' /etc/ringwatch/config.yaml
+sudo ringwatch doctor
+sudo ringwatch validate --config /etc/ringwatch/config.yaml
+sudo systemctl enable --now ringwatch
+```
+
+### Try It
+
+```bash
+# Terminal 1: follow alerts
+sudo ringwatch tail --file /var/log/ringwatch/alerts.jsonl --follow
+
+# Terminal 2: start a long-running container, then trigger rules with docker exec
+docker run -d --name ringwatch-demo alpine:3.20 sleep infinity
+sleep 3
+docker exec ringwatch-demo sh -c id                      # shell in container
+docker exec ringwatch-demo apk --version                 # package manager
+docker exec ringwatch-demo sh -c 'cp /bin/busybox /tmp/sleep && cd /tmp && ./sleep 5'   # relative exec from /tmp
+
+# Clean up
+docker rm -f ringwatch-demo
+```
+
+Alerts also go to the journal: `sudo journalctl -u ringwatch -o cat -f | ringwatch tail`.
+
+### Build From Source
+
+Requires Go `1.26`.
+
+```bash
 sudo apt install -y make clang llvm bpftool libbpf-dev
 make generate && make build
-
-# 2. Verify host prerequisites and configuration offline
-sudo ./bin/ringwatch doctor
-./bin/ringwatch validate --config ./deploy/config.example.yaml --rules ./rules/default.yaml
-
-# 3. Start ringwatch in terminal 1
-sudo ./bin/ringwatch --rules ./rules/default.yaml --alert-file /var/log/ringwatch/alerts.jsonl --metrics-addr 127.0.0.1:9090
-
-# 4. In terminal 2, start a long-running container first, then trigger exec alerts via docker exec
-docker run -d --name ringwatch-demo alpine:3.20 sleep infinity
-docker exec ringwatch-demo /bin/sh -c "id"
-docker exec ringwatch-demo sh -c "apk add --no-cache curl && curl -sI https://example.com"
-
-# 5. Follow filtered alerts (handles log rotation)
-sudo ./bin/ringwatch tail --file /var/log/ringwatch/alerts.jsonl --follow --severity medium
+sudo ./bin/ringwatch --rules ./rules/default.yaml
 ```
 
 ---
@@ -87,7 +114,7 @@ sudo ./bin/ringwatch tail --file /var/log/ringwatch/alerts.jsonl --follow --seve
 | `runtime.log_level` | `info` | Structured `slog` level (`debug`, `info`, `warn`, `error`) |
 | `runtime.pprof_addr` | `""` | Optional localhost `pprof` HTTP listener (e.g. `127.0.0.1:6060`) |
 | `rules_path` | `/etc/ringwatch/rules/default.yaml` | Primary YAML policy file |
-| `rules_dir` | `""` | Optional directory of layered `*.yaml` / `*.yml` rule files |
+| `rules_dir` | `""` | Optional directory of layered `*.yaml` / `*.yml` rule files, loaded in sorted order; a later rule with the same ID overrides an earlier one |
 | `metrics_addr` | `127.0.0.1:9090` | Loopback Prometheus `/metrics` listener (empty string disables) |
 | `webhook_url` | `""` | Optional HTTP webhook URL (delivered via bounded async queue with 2 retries) |
 | `alert_file` | `""` | Optional rotating JSONL alert log path (e.g. `/var/log/ringwatch/alerts.jsonl`) |
@@ -132,7 +159,7 @@ All four rules in `rules/default.yaml` are `exec` rules:
 
 ## Verified QA & Known Limitations
 
-- **Verified on a live host:** Ubuntu kernel `7.0.0-56-generic` (`cgroup v2`, BTF), using the `v0.2.2` release binary with the `CAP_SYS_PTRACE` unit change from `v0.2.3`: `doctor`, `exec`/`file`/`net` detection, relative paths, `dry_run`, live `kill` and `pause`, resync after a Docker restart, webhook delivery and failure, baseline drift, a short load test, and start after reboot.
+- **Verified on a live host:** Ubuntu kernel `7.0.0-56-generic` (`cgroup v2`, BTF), using the `v0.2.2` release binary with the `CAP_SYS_PTRACE` unit change from `v0.2.3`: `doctor`, `exec`/`file`/`net` detection, relative paths, `dry_run`, live `kill` and `pause`, resync after a Docker restart, webhook delivery and failure, baseline drift, a short load test, and start after reboot. The released `v0.2.3` package was then installed on the same VM, and relative-path detection was confirmed.
 - **Not yet verified:** the `openat2` tracepoint, kernel ring buffer drops under overload, and the Docker image build.
 - **Known Limitations:**
   - **`openat` with a directory handle:** a relative path is resolved against the working directory, not the directory handle, so the reported path can be wrong.
@@ -140,3 +167,9 @@ All four rules in `rules/default.yaml` are `exec` rules:
   - **Relative path resolution race:** Relative paths (e.g. `cd /tmp && ./evil`) are resolved via `/proc/<pid>/cwd` in user space, which can fail if the process exits before lookup.
   - **Best-effort process lineage:** Process exits are not tracked, and concurrent consumer workers can process a child event before its parent `exec`.
   - **VirtualBox / Nested VM Caveat:** Under heavy container load on VirtualBox with kernel `7.0.0-56-generic`, CPU soft-lockups/scheduling stalls are a hypervisor scheduling caveat (use `>= 2` vCPUs and hardware virtualization), not a `ringwatch` Go bug.
+
+---
+
+## License
+
+Licensed under the [MIT License](LICENSE), except the eBPF programs in `bpf/`, which are dual BSD/GPL.
