@@ -2,82 +2,77 @@
 
 **Single-binary eBPF container runtime security & syscall monitor for Linux Docker hosts**
 
-[![Release](https://img.shields.io/badge/release-v0.2.1-blue.svg)](https://github.com/DhruvPatel284/ringwatch/releases/tag/v0.2.1)
+[![Release](https://img.shields.io/badge/release-v0.2.2--dev-blue.svg)](https://github.com/DhruvPatel284/ringwatch/releases)
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8.svg)](https://go.dev/)
 [![eBPF](https://img.shields.io/badge/eBPF-CO--RE%20BTF-orange.svg)](https://ebpf.io/)
 [![CGO](https://img.shields.io/badge/CGO__ENABLED-0-brightgreen.svg)](https://github.com/DhruvPatel284/ringwatch)
 
-<!-- TODO: add architecture diagram URL -->
-<!-- ![ringwatch architecture](docs/architecture.png) -->
+![ringwatch architecture](docs/architecture.png)
 <!-- TODO: add video demo link -->
 
 ---
 
 ## Executive Summary
 
-`ringwatch` solves container runtime visibility on Linux Docker hosts without sidecar bloat, kernel module compilation, or CGo dependencies. It attaches CO-RE eBPF tracepoints (`sched_process_exec`, `sys_enter_openat`, `sys_enter_connect`), filters out host OS noise in kernel space via `tracked_cgroups`, enriches events from an in-memory Docker container cache, evaluates pre-compiled YAML rules, and exposes rate-limited alerts alongside loopback-only Prometheus `/metrics` (`127.0.0.1:9090`).
+`ringwatch` provides container runtime visibility on Linux Docker hosts without sidecar bloat, kernel module compilation, or CGo dependencies. It attaches CO-RE eBPF tracepoints (`sched_process_exec`, `sys_enter_openat`/`open`/`openat2`, `sys_enter_connect`), filters out host OS noise in kernel space via `tracked_cgroups`, tracks kernel ring buffer drops via a per-CPU `ringbuf_drops` map, enriches events from an in-memory Docker container cache, evaluates pre-compiled YAML rules, and exposes rate-limited alerts alongside loopback-only Prometheus `/metrics` (`127.0.0.1:9090`).
 
 | Layer | Technology |
 | --- | --- |
-| **Kernel Probes** | C (`libbpf` CO-RE), `/sys/kernel/btf/vmlinux`, `BPF_MAP_TYPE_RINGBUF`, in-kernel `tracked_cgroups` HashMap |
+| **Kernel Probes** | C (`libbpf` CO-RE), `/sys/kernel/btf/vmlinux`, `BPF_MAP_TYPE_RINGBUF`, `tracked_cgroups` HashMap, `ringbuf_drops` per-CPU array |
 | **User Space** | Go `1.26` (`CGO_ENABLED=0`), `cilium/ebpf`, `bpf2go`, `sync.Pool` decoding, bounded worker pool |
-| **Runtime & Scoping** | Docker Engine API (`/containers/json` + `/events`), `cgroup v2` inode resolution, glob-based container scoping |
-| **Safety & Ops** | Offline `validate`, host preflight `doctor`, `containment.dry_run`, `systemd` unit, GitHub Actions release pipeline |
+| **Runtime & Scoping** | Docker Engine API (`/containers/json` + `/events` with subscribe-before-sync & stale pruning), `cgroup v2`, glob scoping |
+| **Safety & Ops** | Offline `validate`, host preflight `doctor`, `containment.dry_run`, async retrying webhook sink, rotating JSONL sink, `systemd` |
 
 ---
 
 ## Architecture Overview
 
 ```text
-Linux Kernel (Tracepoints: sched_process_exec, sys_enter_openat, sys_enter_connect)
-  │  bpf_get_current_cgroup_id() ∈ tracked_cgroups? (host syscalls exit early)
+Linux Kernel (Tracepoints: sched_process_exec, sys_enter_openat/open/openat2, sys_enter_connect)
+  │  bpf_get_current_cgroup_id() ∈ tracked_cgroups? (host syscalls exit early; failed reserves increment ringbuf_drops)
   ▼
 BPF_MAP_TYPE_RINGBUF ("events", 1 MiB shared ring buffer)
-  │  zero-copy record read
+  │  ringbuf.Reader.Read()
   ▼
 Go Consumer (internal/consumer)
   │  sync.Pool 328-byte struct decode → bounded channel & worker pool (drop metrics on overflow)
   ▼
-Enrichment & Lineage (internal/container, internal/lineage)
-  │  RWMutex cgroup_id → ContainerInfo cache + bounded (CgroupID, PID) parent-child tree
+Enrichment, Path Resolution & Lineage (internal/container, internal/policy, internal/lineage)
+  │  RWMutex cgroup_id → ContainerInfo cache + /proc/<pid>/cwd relative path resolution + best-effort lineage tree
   ▼
 Policy Engine & Containment Gate (internal/policy)
   │  pre-compiled exec/file/net matchers + optional baseline drift + disabled-by-default kill/pause (or dry_run)
   ▼
 Alert Dispatcher & Telemetry (internal/alert, internal/telemetry)
-  └─► token-bucket rate limiter → JSON stdout / rotating JSONL file / webhook / gRPC + 127.0.0.1:9090/metrics
+  └─► token-bucket rate limiter → JSON stdout / rotating JSONL file / async retrying webhook + 127.0.0.1:9090/metrics
 ```
-
-<!-- TODO: add architecture diagram URL -->
 
 ---
 
-## Quickstart (From Release Assets — `v0.2.1`)
+## Quickstart & Demo
 
 On a Linux Docker host (kernel `>= 5.8` with `/sys/kernel/btf/vmlinux` enabled):
 
 ```bash
-# 1. Download v0.2.1 release tarball and SHA-256 checksum
-curl -fsSLO https://github.com/DhruvPatel284/ringwatch/releases/download/v0.2.1/ringwatch-v0.2.1-linux-amd64.tar.gz
-curl -fsSLO https://github.com/DhruvPatel284/ringwatch/releases/download/v0.2.1/ringwatch-v0.2.1-linux-amd64.tar.gz.sha256
-sha256sum -c ringwatch-v0.2.1-linux-amd64.tar.gz.sha256
+# 1. Build from source (or download release tarball & run: sudo ./deploy/install.sh --bin ./ringwatch)
+sudo apt install -y make clang llvm bpftool libbpf-dev
+make generate && make build
 
-# 2. Extract and install binary, /etc/ringwatch/config.yaml, default rules, and systemd unit
-mkdir -p /tmp/ringwatch-pkg
-tar -xzf ringwatch-v0.2.1-linux-amd64.tar.gz -C /tmp/ringwatch-pkg
-cd /tmp/ringwatch-pkg
-sudo ./deploy/install.sh --bin ./ringwatch
+# 2. Verify host prerequisites and configuration offline
+sudo ./bin/ringwatch doctor
+./bin/ringwatch validate --config ./deploy/config.example.yaml --rules ./rules/default.yaml
 
-# 3. Verify host prerequisites and configuration offline
-sudo ringwatch doctor
-ringwatch validate --config /etc/ringwatch/config.yaml
+# 3. Start ringwatch in terminal 1
+sudo ./bin/ringwatch --rules ./rules/default.yaml --alert-file /var/log/ringwatch/alerts.jsonl --metrics-addr 127.0.0.1:9090
 
-# 4. Enable and start the systemd service
-sudo systemctl enable --now ringwatch
-sudo journalctl -u ringwatch -f
+# 4. In terminal 2, start a long-running container first, then trigger exec alerts via docker exec
+docker run -d --name ringwatch-demo alpine:3.20 sleep infinity
+docker exec ringwatch-demo /bin/sh -c "id"
+docker exec ringwatch-demo sh -c "apk add --no-cache curl && curl -sI https://example.com"
+
+# 5. Follow filtered alerts (handles log rotation)
+./bin/ringwatch tail --file /var/log/ringwatch/alerts.jsonl --follow --severity medium
 ```
-
-*(To build from source on Ubuntu: `sudo apt install -y make clang llvm bpftool libbpf-dev`, then `make generate && make build`.)*
 
 ---
 
@@ -92,15 +87,18 @@ sudo journalctl -u ringwatch -f
 | `runtime.log_level` | `info` | Structured `slog` level (`debug`, `info`, `warn`, `error`) |
 | `runtime.pprof_addr` | `""` | Optional localhost `pprof` HTTP listener (e.g. `127.0.0.1:6060`) |
 | `rules_path` | `/etc/ringwatch/rules/default.yaml` | Primary YAML policy file |
+| `rules_dir` | `""` | Optional directory of layered `*.yaml` / `*.yml` rule files |
 | `metrics_addr` | `127.0.0.1:9090` | Loopback Prometheus `/metrics` listener (empty string disables) |
+| `webhook_url` | `""` | Optional HTTP webhook URL (delivered via bounded async queue with 2 retries) |
+| `alert_file` | `""` | Optional rotating JSONL alert log path (e.g. `/var/log/ringwatch/alerts.jsonl`) |
+| `alert_file_max_mb` / `alert_file_backups` | `10` / `3` | Rotation size threshold (MiB) and backup file count |
 | `baseline` / `learn_out` | `""` | Optional baseline drift input / learned YAML export path |
-| `scope.include_images` | `[]` | Glob patterns of container images to track |
-| `scope.include_containers` | `[]` | Glob patterns of container names to track |
-| `scope.exclude_containers` | `[]` | Container name patterns to exclude (takes precedence) |
-| `containment.enabled` | `false` | Global opt-in for `kill` / `pause` rule actions |
-| `containment.dry_run` | `false` | Validate & log intended `kill` / `pause` actions without mutating targets |
+| `scope.include_images` / `include_containers` / `exclude_containers` | `[]` | Glob patterns for container tracking (`exclude_containers` takes precedence) |
+| `containment.enabled` / `containment.dry_run` | `false` / `false` | Global opt-in for `kill`/`pause` actions and non-mutating `dry_run` mode |
 
 ### Default Detection Rules ([rules/default.yaml](rules/default.yaml))
+
+All four rules in `rules/default.yaml` are `exec` rules:
 
 | Rule ID | Type | Severity | Detection |
 | --- | --- | --- | --- |
@@ -116,35 +114,28 @@ sudo journalctl -u ringwatch -f
 | `ringwatch [flags]` | Run the eBPF monitor | `--config`, `--rules`, `--rules-dir`, `--metrics-addr`, `--webhook-url`, `--alert-file`, `--enable-containment`, `--containment-dry-run` |
 | `ringwatch doctor` | Run Linux host preflight checks | `--json`, `--docker-sock` (default `/var/run/docker.sock`) |
 | `ringwatch validate` | Lint config, rules, and baseline offline | `--config`, `--rules`, `--rules-dir`, `--baseline` |
-| `ringwatch tail` | Filter JSONL alert streams for debugging | `--file` (defaults to `stdin`), `--severity`, `--container`, `--rule`, `--json` |
+| `ringwatch tail` | Filter JSONL alert streams | `--file`, `--follow` / `-f` (rotation-aware), `--severity`, `--container`, `--rule`, `--json` |
 | `ringwatch baseline` | Export or diff learned baselines | `export --baseline <file> [--out <file>]`, `diff --baseline <base> --candidate <new>` |
 
 ---
 
 ## Observability & Security Hardening
 
-- **Loopback-Only Telemetry:** `metrics_addr` defaults to `127.0.0.1:9090` (not `0.0.0.0`), exposing `ringwatch_events_processed_total`, `ringwatch_events_dropped_total`, `ringwatch_policy_evaluations_total`, `ringwatch_policy_matches_total`, `ringwatch_alerts_total`, `ringwatch_tracked_containers`, and processing/evaluation latency histograms. Starter Prometheus and Grafana configs live in `deploy/observability/`.
+- **Loopback-Only Telemetry:** `metrics_addr` defaults to `127.0.0.1:9090`, exposing `ringwatch_events_processed_total`, `ringwatch_events_dropped_total` (including `reason="kernel_ringbuf_full"` and `reason="queue_full"`), `ringwatch_policy_evaluations_total`, `ringwatch_policy_matches_total`, `ringwatch_alerts_total`, `ringwatch_tracked_containers`, and processing/evaluation latency histograms. Starter Prometheus and Grafana configs live in `deploy/observability/`.
 - **`systemd` Hardening ([deploy/systemd/ringwatch.service](deploy/systemd/ringwatch.service)):**
-  - `ExecStartPre=/usr/local/bin/ringwatch validate --config /etc/ringwatch/config.yaml` prevents broken configs from starting.
-  - `NoNewPrivileges=true`, `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, and `ReadWritePaths=/etc/ringwatch`.
-  - Minimal capability bounding/ambient set: `CAP_BPF CAP_PERFMON CAP_SYS_RESOURCE CAP_SYS_ADMIN CAP_DAC_READ_SEARCH CAP_KILL`.
-- **Safe Containment (`dry_run` vs. Live):** Containment is disabled by default (`enabled: false`), guards `PID <= 1`, and supports `containment.dry_run: true` (`--containment-dry-run`) to emit `status: "dry_run"` alerts without signalling processes or pausing containers.
+  - `ExecStartPre=/usr/local/bin/ringwatch validate --config /etc/ringwatch/config.yaml` prevents invalid configs from starting.
+  - `NoNewPrivileges=true`, `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, `LogsDirectory=ringwatch` (creates `/var/log/ringwatch`), and `ReadWritePaths=/etc/ringwatch`.
+  - Grants `CAP_BPF CAP_PERFMON CAP_SYS_RESOURCE CAP_SYS_ADMIN CAP_DAC_READ_SEARCH CAP_KILL` for eBPF loading, `/proc/<pid>/cgroup` reads, and optional `kill` containment.
+- **Safe Containment (`dry_run` vs. Live):** Containment is disabled by default (`enabled: false`), guards `PID <= 1`, and supports `containment.dry_run: true` (`--containment-dry-run`) to emit `status: "dry_run"` alerts without signalling processes or pausing containers. Note: containment runs before alert rate-limiting so suppressed alerts can still trigger containment, and every containment result is logged explicitly.
 
 ---
 
-## Verified QA & Known Limitations (`v0.2.1`)
+## Verified QA & Known Limitations
 
-- **Verified Environment:** Tested on Ubuntu Linux kernel `7.0.0-56-generic` (`cgroup v2` unified hierarchy, `/sys/kernel/btf/vmlinux` CO-RE ready, `ringwatch doctor` passing, and `ringwatch_alerts_total{status="dispatched"}` incremented on live container events).
-- **VirtualBox / Nested VM Caveat:** Under heavy container load on VirtualBox with kernel `7.0.0-56-generic`, CPU soft-lockups/scheduling stalls are a hypervisor scheduling caveat (use `>= 2` vCPUs and hardware virtualization), not a `ringwatch` Go bug.
-- **Known `v0.2.1` Limitations:**
-  - `deploy/config.example.yaml` currently configures `rules_path` (single file), even though `--rules-dir` (`rules_dir`) is already supported in `internal/config` and `validate`.
-  - `ringwatch tail` reads JSONL from `stdin` or `--file`; it does not query `journald` directly (pipe `journalctl -u ringwatch -o cat | ringwatch tail` if needed).
-  - Very short-lived containers can exit before `/proc/<pid>/cgroup` inspection completes during `DockerWatcher` sync/start events, causing a logged lookup race warning for that container.
-
----
-
-## Roadmap / Next Steps
-
-- Expose `rules_dir` and sink examples (`webhook_url`, `alert_file`) directly in `deploy/config.example.yaml`.
-- Add `LogsDirectory=ringwatch` in `deploy/systemd/ringwatch.service` for out-of-the-box `/var/log/ringwatch/alerts.jsonl` persistence.
-- Improve cgroup metadata caching/resolution resilience for ultra-short-lived containers.
+- **Verified Baseline (`v0.2.1`):** Checked on Ubuntu Linux kernel `7.0.0-56-generic` (`cgroup v2` unified hierarchy, `/sys/kernel/btf/vmlinux` CO-RE ready, `ringwatch doctor` passing, and `ringwatch_alerts_total{status="dispatched"}` incremented on live container events).
+- **Pending Linux Verification (Current `main`):** The newly added `open`/`openat2` tracepoints, `ringbuf_drops` per-CPU map, `/proc/<pid>/cwd` path resolution, Docker subscribe-then-sync, and `tail --follow` require `make generate && go vet ./... && go test -race ./...` on Linux before tagging the next release.
+- **Known Limitations:**
+  - **Container startup race:** Tracking begins only after Docker's `start` event, so the very first process spawned at container startup can be missed; ultra-short-lived containers can also exit before `/proc/<pid>/cgroup` inspection completes.
+  - **Relative path resolution race:** Relative paths (e.g. `cd /tmp && ./evil`) are resolved via `/proc/<pid>/cwd` in user space, which can fail if the process exits before lookup.
+  - **Best-effort process lineage:** Process exits are not tracked, and concurrent consumer workers can process a child event before its parent `exec`.
+  - **VirtualBox / Nested VM Caveat:** Under heavy container load on VirtualBox with kernel `7.0.0-56-generic`, CPU soft-lockups/scheduling stalls are a hypervisor scheduling caveat (use `>= 2` vCPUs and hardware virtualization), not a `ringwatch` Go bug.

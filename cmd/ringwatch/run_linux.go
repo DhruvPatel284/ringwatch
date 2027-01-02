@@ -104,26 +104,53 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		}
 	}()
 
-	if err := watcher.Sync(ctx); err != nil {
-		return fmt.Errorf("sync docker containers: %w", err)
-	}
-	metrics.SetTrackedContainers(cache.Len())
-	logger.Info("synced running containers", "count", cache.Len())
-
 	go func() {
 		if watchErr := watcher.Watch(ctx); watchErr != nil && ctx.Err() == nil {
 			logger.Error("docker event watcher stopped", "err", watchErr)
 		}
 	}()
 
+	// Poll kernel ringbuf_drops per-CPU counter and export deltas to Prometheus.
+	go func() {
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		var prev uint64
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				cur, dropErr := loader.RingbufDrops()
+				if dropErr != nil {
+					continue
+				}
+				if cur > prev {
+					metrics.AddEventDropped("kernel_ringbuf_full", float64(cur-prev))
+					prev = cur
+				}
+			}
+		}
+	}()
+
 	sinks := []alert.AlertSink{alert.NewJSONStdoutSink(os.Stdout)}
 	if cfg.WebhookURL != "" {
-		whSink, whErr := alert.NewWebhookSink(alert.WebhookConfig{URL: cfg.WebhookURL})
+		whSink, whErr := alert.NewWebhookSink(alert.WebhookConfig{
+			URL:        cfg.WebhookURL,
+			MaxRetries: 2,
+		})
 		if whErr != nil {
 			return fmt.Errorf("init webhook sink: %w", whErr)
 		}
-		sinks = append(sinks, whSink)
-		logger.Info("webhook alert sink enabled", "url", cfg.WebhookURL)
+		asyncWH := alert.NewAsyncWebhookSink(
+			whSink,
+			0,
+			func() { metrics.IncAlert("webhook_queue_dropped") },
+			func() { metrics.IncAlert("sink_error") },
+		)
+		asyncWH.Start(ctx)
+		defer asyncWH.Close()
+		sinks = append(sinks, asyncWH)
+		logger.Info("async webhook alert sink enabled", "url", cfg.WebhookURL, "max_retries", 2)
 	}
 	if cfg.AlertFile != "" {
 		fileSink, fsErr := alert.NewRotatingFileSink(alert.RotatingFileConfig{
@@ -183,9 +210,12 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			if (cfg.EnableContainment || cfg.Containment.DryRun) && a.Action != "" && a.Action != policy.ActionNone {
 				status := containment.Execute(evCtx, a)
 				a.Containment = &status
-				if status.Status == policy.ContainmentStatusDryRun {
-					logger.Info("containment dry-run", "rule_id", a.RuleID, "action", status.Action, "message", status.Message)
-				}
+				logger.Info("containment result",
+					"rule_id", a.RuleID,
+					"action", status.Action,
+					"status", status.Status,
+					"message", status.Message,
+				)
 			}
 			if emitErr := alertDisp.Emit(evCtx, a); emitErr != nil {
 				logger.Warn("emit alert failed", "rule_id", a.RuleID, "err", emitErr)
@@ -253,6 +283,11 @@ func buildPolicyInput(ev consumer.ExecEvent, resolver container.RuntimeResolver,
 		}
 	}
 
+	filename := ev.Filename
+	if eventType == policy.RuleTypeExec || eventType == policy.RuleTypeFile {
+		filename = policy.ResolvePath(ev.PID, ev.Filename)
+	}
+
 	now := time.Now().UTC()
 	var parentComm, parentFilename string
 	var ancestors []lineage.ProcessNode
@@ -264,7 +299,7 @@ func buildPolicyInput(ev consumer.ExecEvent, resolver container.RuntimeResolver,
 			PPID:      ev.PPID,
 			UID:       ev.UID,
 			Comm:      ev.Comm,
-			Filename:  ev.Filename,
+			Filename:  filename,
 			StartedAt: now,
 		})
 		if parent, ok := tree.Parent(ev.CgroupID, ev.PPID); ok {
@@ -288,7 +323,7 @@ func buildPolicyInput(ev consumer.ExecEvent, resolver container.RuntimeResolver,
 		PPID:           ev.PPID,
 		UID:            ev.UID,
 		Comm:           ev.Comm,
-		Filename:       ev.Filename,
+		Filename:       filename,
 		ParentComm:     parentComm,
 		ParentFilename: parentFilename,
 		Ancestors:      ancestors,

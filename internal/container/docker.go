@@ -98,29 +98,34 @@ func (w *DockerWatcher) PauseContainer(ctx context.Context, containerID string) 
 	return nil
 }
 
-// Sync lists currently running containers and populates the cache + cgroup hooks.
+// Sync lists currently running containers, updates the cache + cgroup hooks,
+// and prunes any cached containers that are no longer running.
 func (w *DockerWatcher) Sync(ctx context.Context) error {
 	containers, err := w.cli.ContainerList(ctx, container.ListOptions{})
 	if err != nil {
 		return fmt.Errorf("list running containers: %w", err)
 	}
 
+	seen := make(map[string]struct{}, len(containers))
 	for _, c := range containers {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		seen[c.ID] = struct{}{}
 		w.trackContainer(ctx, c.ID)
+	}
+
+	for _, existingID := range w.cache.ListIDs() {
+		if _, ok := seen[existingID]; !ok {
+			w.untrackContainer(existingID)
+		}
 	}
 	return nil
 }
 
-// Watch performs an initial Sync and then streams Docker container start, die,
-// and destroy events until ctx is cancelled.
+// Watch subscribes to Docker container start/die/destroy events and performs
+// a full Sync after subscribing on every connection (including reconnects).
 func (w *DockerWatcher) Watch(ctx context.Context) error {
-	if err := w.Sync(ctx); err != nil {
-		return err
-	}
-
 	eventFilter := filters.NewArgs(
 		filters.Arg("type", string(events.ContainerEventType)),
 		filters.Arg("event", string(events.ActionStart)),
@@ -133,7 +138,12 @@ func (w *DockerWatcher) Watch(ctx context.Context) error {
 			return nil
 		}
 
+		// Subscribe before syncing so events emitted during Sync are not missed.
 		msgCh, errCh := w.cli.Events(ctx, events.ListOptions{Filters: eventFilter})
+		if err := w.Sync(ctx); err != nil && ctx.Err() == nil {
+			w.logger.Warn("docker container sync failed", "err", err)
+		}
+
 		reopen := false
 
 		for !reopen {

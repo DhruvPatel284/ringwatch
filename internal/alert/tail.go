@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"strings"
+	"time"
 )
 
 // TailFilter filters JSON-line alerts for operator debugging.
@@ -94,4 +96,77 @@ func TailReader(ctx context.Context, r io.Reader, out io.Writer, filter TailFilt
 		return fmt.Errorf("read alert stream: %w", err)
 	}
 	return nil
+}
+
+// TailFileFollow streams JSONL alerts from filePath until ctx is cancelled,
+// reopening the file when rotation or truncation is detected.
+func TailFileFollow(ctx context.Context, filePath string, out io.Writer, filter TailFilter) error {
+	f, err := os.Open(filePath)
+	if err != nil {
+		return fmt.Errorf("open alert file %q: %w", filePath, err)
+	}
+	defer func() {
+		if f != nil {
+			_ = f.Close()
+		}
+	}()
+
+	lastInfo, _ := f.Stat()
+	reader := bufio.NewReader(f)
+	var offset int64
+
+	for {
+		if ctx.Err() != nil {
+			return nil
+		}
+
+		line, err := reader.ReadString('\n')
+		if len(line) > 0 {
+			offset += int64(len(line))
+			trimmed := strings.TrimSpace(line)
+			if trimmed != "" {
+				var a Alert
+				if jsonErr := json.Unmarshal([]byte(trimmed), &a); jsonErr == nil && filter.Matches(a) {
+					if filter.JSON {
+						fmt.Fprintln(out, trimmed)
+					} else {
+						fmt.Fprintln(out, FormatAlertPretty(a))
+					}
+				}
+			}
+		}
+
+		if err == nil {
+			continue
+		}
+		if err != io.EOF {
+			return fmt.Errorf("read alert file %q: %w", filePath, err)
+		}
+
+		// Check for rotation (file replaced) or truncation before sleeping.
+		if curInfo, statErr := os.Stat(filePath); statErr == nil {
+			rotated := lastInfo != nil && !os.SameFile(lastInfo, curInfo)
+			truncated := curInfo.Size() < offset
+			if rotated || truncated {
+				_ = f.Close()
+				f, err = os.Open(filePath)
+				if err != nil {
+					f = nil
+					return fmt.Errorf("reopen rotated alert file %q: %w", filePath, err)
+				}
+				lastInfo, _ = f.Stat()
+				reader = bufio.NewReader(f)
+				offset = 0
+				continue
+			}
+		}
+
+		timer := time.NewTimer(200 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
+	}
 }

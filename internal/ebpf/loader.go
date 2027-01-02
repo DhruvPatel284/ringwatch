@@ -5,6 +5,7 @@ package ebpf
 import (
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 
 	ciliumebpf "github.com/cilium/ebpf"
@@ -43,6 +44,7 @@ func NewLoader() (*Loader, error) {
 		MapReplacements: map[string]*ciliumebpf.Map{
 			"tracked_cgroups": objs.TrackedCgroups,
 			"events":          objs.Events,
+			"ringbuf_drops":   objs.RingbufDrops,
 		},
 	}
 
@@ -97,12 +99,61 @@ func NewLoader() (*Loader, error) {
 		return nil, fmt.Errorf("attach tracepoint syscalls/sys_enter_connect: %w", err)
 	}
 
+	links := []link.Link{tpExec, tpOpenat, tpConnect}
+
+	// open(2) is present on x86-64 (used by musl/Alpine) and absent on arm64.
+	if tpOpen, err := link.Tracepoint("syscalls", "sys_enter_open", fileObjs.HandleOpen, nil); err == nil {
+		links = append(links, tpOpen)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		for i := len(links) - 1; i >= 0; i-- {
+			_ = links[i].Close()
+		}
+		_ = netObjs.Close()
+		_ = fileObjs.Close()
+		_ = objs.Close()
+		return nil, fmt.Errorf("attach tracepoint syscalls/sys_enter_open: %w", err)
+	}
+
+	// openat2(2) is available on Linux 5.6+.
+	if tpOpenat2, err := link.Tracepoint("syscalls", "sys_enter_openat2", fileObjs.HandleOpenat2, nil); err == nil {
+		links = append(links, tpOpenat2)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		for i := len(links) - 1; i >= 0; i-- {
+			_ = links[i].Close()
+		}
+		_ = netObjs.Close()
+		_ = fileObjs.Close()
+		_ = objs.Close()
+		return nil, fmt.Errorf("attach tracepoint syscalls/sys_enter_openat2: %w", err)
+	}
+
 	return &Loader{
 		objs:     objs,
 		fileObjs: fileObjs,
 		netObjs:  netObjs,
-		links:    []link.Link{tpExec, tpOpenat, tpConnect},
+		links:    links,
 	}, nil
+}
+
+// RingbufDrops returns the total number of kernel-side bpf_ringbuf_reserve
+// failures summed across all CPUs.
+func (l *Loader) RingbufDrops() (uint64, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if l.closed {
+		return 0, ErrLoaderClosed
+	}
+
+	var perCPU []uint64
+	if err := l.objs.RingbufDrops.Lookup(uint32(0), &perCPU); err != nil {
+		return 0, fmt.Errorf("lookup ringbuf_drops: %w", err)
+	}
+	var total uint64
+	for _, v := range perCPU {
+		total += v
+	}
+	return total, nil
 }
 
 // EventsMap returns the BPF_MAP_TYPE_RINGBUF map used by the ring buffer reader.

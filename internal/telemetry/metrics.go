@@ -114,6 +114,13 @@ func (m *Metrics) IncEventDropped(reason string) {
 	m.eventsDropped.WithLabelValues(reason).Inc()
 }
 
+// AddEventDropped adds n to events_dropped_total for reason.
+func (m *Metrics) AddEventDropped(reason string, n float64) {
+	if n > 0 {
+		m.eventsDropped.WithLabelValues(reason).Add(n)
+	}
+}
+
 // IncPolicyEvaluation increments policy_evaluations_total for eventType.
 func (m *Metrics) IncPolicyEvaluation(eventType string) {
 	m.policyEvaluations.WithLabelValues(eventType).Inc()

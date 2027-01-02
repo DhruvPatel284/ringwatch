@@ -102,6 +102,18 @@ func (c *Cache) Len() int {
 	return len(c.byCgroup)
 }
 
+// ListIDs returns a snapshot of all currently cached container IDs.
+func (c *Cache) ListIDs() []string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	out := make([]string, 0, len(c.byID))
+	for id := range c.byID {
+		out = append(out, id)
+	}
+	return out
+}
+
 func cloneContainerInfo(info ContainerInfo) ContainerInfo {
 	if info.Labels != nil {
 		info.Labels = maps.Clone(info.Labels)

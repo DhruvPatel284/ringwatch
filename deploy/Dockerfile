@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     llvm \
     make \
     bpftool \
+    libbpf-dev \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src

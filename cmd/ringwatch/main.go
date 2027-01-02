@@ -219,6 +219,8 @@ func runTail(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("ringwatch tail", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	filePath := fs.String("file", "", "optional JSONL alert file path (defaults to stdin)")
+	follow := fs.Bool("follow", false, "follow appended alerts and handle file rotation (requires --file)")
+	followShort := fs.Bool("f", false, "alias for --follow")
 	minSev := fs.String("severity", "", "minimum alert severity (low, medium, high, critical)")
 	container := fs.String("container", "", "filter by container name or ID substring")
 	ruleID := fs.String("rule", "", "filter by rule ID")
@@ -228,6 +230,27 @@ func runTail(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 0
 		}
 		return 2
+	}
+
+	filter := alert.TailFilter{
+		MinSeverity: *minSev,
+		Container:   *container,
+		RuleID:      *ruleID,
+		JSON:        *jsonOut,
+	}
+
+	if *follow || *followShort {
+		if *filePath == "" {
+			fmt.Fprintln(stderr, "error: --follow requires --file")
+			return 2
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := alert.TailFileFollow(ctx, *filePath, stdout, filter); err != nil {
+			fmt.Fprintf(stderr, "tail follow failed: %v\n", err)
+			return 1
+		}
+		return 0
 	}
 
 	r := stdin
@@ -241,12 +264,6 @@ func runTail(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		r = f
 	}
 
-	filter := alert.TailFilter{
-		MinSeverity: *minSev,
-		Container:   *container,
-		RuleID:      *ruleID,
-		JSON:        *jsonOut,
-	}
 	if err := alert.TailReader(context.Background(), r, stdout, filter); err != nil {
 		fmt.Fprintf(stderr, "tail failed: %v\n", err)
 		return 1

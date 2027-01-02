@@ -24,6 +24,13 @@ struct {
 	__uint(max_entries, 1 << 20); /* 1 MiB */
 } events SEC(".maps");
 
+struct {
+	__uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
+	__uint(max_entries, 1);
+	__type(key, __u32);
+	__type(value, __u64);
+} ringbuf_drops SEC(".maps");
+
 /*
  * connect(int sockfd, const struct sockaddr *addr, socklen_t addrlen)
  *   ctx->args[0]: sockfd
@@ -56,6 +63,11 @@ int handle_connect(struct trace_event_raw_sys_enter *ctx)
 
 	struct event *e = bpf_ringbuf_reserve(&events, sizeof(*e), 0);
 	if (!e) {
+		__u32 zero = 0;
+		__u64 *drops = bpf_map_lookup_elem(&ringbuf_drops, &zero);
+		if (drops) {
+			(*drops)++;
+		}
 		return 0;
 	}
 
